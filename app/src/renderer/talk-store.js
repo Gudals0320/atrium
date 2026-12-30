@@ -1,6 +1,7 @@
 // "내 대화"가 창에 쥐는 것: 쓰던 글(localStorage, 다시 읽어도 남는다), 읽던 자리·보던 칸·터미널로 연 칸(창을 닫으면 사라진다). PC(MyTalks.jsx)와 휴대폰(MobileTalks.jsx)이 같이 쓴다
 import { useSyncExternalStore } from 'react';
 import { DRAFTS_KEY, readDrafts, putDraft } from './lib/my-talks.js';
+import { FOLD_KEY, readFolds, putFold } from './lib/ask-box.js';
 
 const store = () => { try { return globalThis.localStorage || null; } catch { return null; } };
 const read = () => { try { return readDrafts(store() && store().getItem(DRAFTS_KEY)); } catch { return {}; } };
@@ -27,6 +28,12 @@ export function saveDraft(id, text) {
   if (!timer) timer = setTimeout(flushDrafts, 300);
   if (had !== !!drafts[id]) tell(); // 연필 표시는 있고 없음만 본다
 }
+
+// 접은 질문(TalkAsk.jsx). 이 기기에 남는다. 질문에 직접 쓰던 답은 위의 쓰던 글에 질문의 열쇠로 둔다(세션의 쓰던 글과 섞이지 않는다)
+const readFold = () => { try { return readFolds(store() && store().getItem(FOLD_KEY)); } catch { return {}; } };
+let folds = readFold();
+export function setFold(key, on) { folds = putFold({ ...folds, ...readFold() }, key, on); try { store().setItem(FOLD_KEY, JSON.stringify(folds)); } catch { /* 저장하지 못해도 이 창에서는 남는다 */ } tell(); }
+export const useFold = (key) => useSyncExternalStore(sub, () => !!folds[key]);
 
 // 읽던 자리(ReadView.jsx place), 칸마다 고른 화면('ask': 터미널, 질문이 끝나면 되돌린다. 'keep': 터미널, 사람이 되돌릴 때까지. 'read': 위 스위치가 터미널이어도 읽기)
 const places = new Map(), terms = new Map(), keepers = new Map();

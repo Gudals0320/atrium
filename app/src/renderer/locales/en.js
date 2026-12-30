@@ -3044,7 +3044,7 @@ export default {
     wk: 'Workers', wkTitle: 'Child sessions: needs you {need}, working {work}, done {done}', more: 'More',
     guest: { to: 'To @{name}', of: '@{b}, child of @{a}', close: 'Close', closeTitle: 'Close this pane (Esc)', gone: 'Session ended', back: 'Back to the chat with @{name}' },
     menu: { read: 'Show as reading view', term: 'Show terminal', wake: 'Wake', canvas: 'Show on canvas', ok: 'Clear the Done mark', stop: 'Stop', out: 'Remove from my chats' },
-    backRead: 'Back to reading view', byBoard: 'Question the board made from the answer', bySession: 'Question from the session', moreCards: '{n} more',
+    backRead: 'Back to reading view', askFold: 'Fold the question', askOpen: 'Open the question', askGone: 'Not sent: the question has ended or changed.', askLater: 'The terminal cannot take the answer yet. Send it again in a moment.', byBoard: 'Question the board made from the answer', bySession: 'Question from the session', moreCards: '{n} more',
     errorAsk: 'It stopped on an error. Ask it to continue?', goOn: 'Ask it to continue', goOnText: 'Please continue.',
     in: { sleepP: 'Wakes it up', askP: 'Sent after answer', workP: 'Sent when done',
       label: 'Message to @{name}', say: 'Message', work: 'Message (goes in when this turn ends)', steer: 'Sent when done', sleep: 'Sending wakes it up', ask: 'Goes in after the terminal question is answered', off: 'This session has ended' },

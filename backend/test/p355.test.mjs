@@ -64,6 +64,13 @@ test('phone.session peek: 세션을 열지 않고 온 글만 읽는다(전달 �
   assert.ok(d.row.ask.choices[0].label.length <= 61 && d.row.ask.question.length <= 161, '줄 목록에 싣는 것은 짧은 그대로');
 });
 
+test('phone.session: 여러 개 고르는 질문은 그렇다고 싣는다("내 대화"가 직접 쓰는 칸을 두지 않게). 하나 고르는 질문에는 싣지 않는다', async () => {
+  const b = fakeBoard({ reads: { n: 0 } }), of = async (questions) => { b.summary = () => ({ sessionId: 'sid-1', name: 'a', kind: 'claude', state: 'waiting', createdAt: 1, ask: { kind: 'question', toolUseId: 'tu', since: 3, questions } }); return (await phoneHandlers(b)['phone.session']({ session: 'a', brief: true }, {})).ask; };
+  const one = await of([{ question: '색?', multiSelect: false, options: ['빨강', '파랑'] }]);
+  assert.deepEqual(one.questions, [{ question: '색?', options: ['빨강', '파랑'] }]); assert.deepEqual([one.toolUseId, one.since], ['tu', 3], '답하기에 함께 보낼 카드 표시');
+  assert.deepEqual((await of([{ question: '색?', multiSelect: true, options: ['빨강', '파랑'] }])).questions, [{ question: '색?', options: ['빨강', '파랑'], multiSelect: true }]);
+});
+
 test('phone.delivery: 대기 글 하나의 온 글. 없는 것은 not_found', () => {
   const b = fakeBoard({ reads: { n: 0 } });
   b.store.getDelivery = (id) => (id === 'd1' ? { deliveryId: 'd1', text: '글'.repeat(5000) } : null);

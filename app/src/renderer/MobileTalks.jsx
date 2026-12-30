@@ -12,14 +12,16 @@ import { talksOf, crewCounts, CHANNEL_MAX, channelCount, talkCard, talkState, lo
 import { isStill } from './lib/motion.js';
 import { stateWords, tileWord, nowLine, inputHint } from './lib/talk-text.js';
 import { useTalkVer, useTalkTerm, setTalkTerm, hasDraft, draftOf, saveDraft, placeOf } from './talk-store.js';
-import { TermPane, AskCompact, KeyBar, InputRow, QueueList, DoneOk, SessionInfo, useScheds, setStar } from './MobileSession.jsx';
+import { TermPane, AskCompact, askTitle, KeyBar, InputRow, QueueList, DoneOk, SessionInfo, useScheds, setStar } from './MobileSession.jsx';
 import { detailFetcher } from './lib/mobile-deliveries.js';
 import { detailStale, askNow, needsYou, isLive as awake, readFlag, KEYS_OPEN_KEY } from './lib/mobile.js';
 import { keyQueue } from './lib/phone.js';
 import { canRead, isAsking } from './lib/read-view.js';
 import { newDraftGate } from './lib/draft-send.js';
 import { ReadView, FaceSwitch } from './ReadView.jsx';
-import { AskBox } from './TalkAsk.jsx';
+import { AskBox, AskShell, AskReply } from './TalkAsk.jsx';
+import { askKey, canType, typedAnswer } from './lib/ask-box.js';
+import { UsagePill } from './Usage.jsx'; // 머리의 구독 사용량(홈과 같은 알약)
 import { RunBlock } from './RunBlock.jsx'; // 도는 일 덩어리: 여기서는 하위 세션의 줄이 더 선다(PC와 같이)
 import { crewRows } from './lib/crew-strip.js';
 import { roleName } from './lib/crew-strip.js';
@@ -98,7 +100,7 @@ export function TalkPicker({ onClose }) {
 // subs: 하위 줄을 눌러 들어간 길(하위, 그 하위의 하위 …). 대화 화면 위에 한 쪽씩 겹치고, 아래 것은 그대로 두어 쓰던 글과 읽던 자리가 남는다. onSub(id): 한 단계 안으로, onUp(): 한 단계 위로(뒤로 가기)
 export function TalkConv({ id, subs = [], out, onGo, onBack, onSub, onUp, scale, bump }) {
   const t = useT();
-  const v = useTalks(), n = v.list.length, now = useNow(15000);
+  const v = useTalks(), n = v.list.length, now = useNow(15000), usage = useMobile((m) => m.usage);
   const at = Math.max(0, v.list.findIndex((s) => s.sessionId === id)), s = v.list[at];
   const ids = v.list.map((x) => x.sessionId), idKey = ids.join();
   const [info, setInfo] = useState(false);
@@ -131,6 +133,7 @@ export function TalkConv({ id, subs = [], out, onGo, onBack, onSub, onUp, scale,
       <header className="mt-mp-shead">
         <button type="button" className="mt-mp-back" data-action="mp-back" aria-label={t('talks.all')} onClick={onBack}><Ic d="back" /><span>{t('talks.all')}</span></button>
         <div className="mt-mp-title" role="button" tabIndex={0} data-action="mp-info" aria-expanded={info} onClick={() => setInfo((x) => !x)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setInfo((x) => !x); } }}><b><span className="nm" data-role="talk-title">{v.name(s)}</span></b><span>{[s.name, shownRole(s.role)].filter(Boolean).join(' · ')}</span></div>
+        <UsagePill compact view={usage} />
         {face ? <FaceSwitch className="phone" on={!term} onPick={(r) => setTalkTerm(s.sessionId, r ? null : 'keep')} /> : null}
       </header>
       <nav ref={nav} className={`mt-tp-strip ${size(n)}${n > 16 ? ' roll' : ''}`} style={{ gridTemplateColumns: `repeat(${stripCols(n)}, minmax(0, 1fr))` }} data-role="talks-strip" hidden={n < 2}>
@@ -162,7 +165,7 @@ export function TalkConv({ id, subs = [], out, onGo, onBack, onSub, onUp, scale,
 // 하위의 대화 쪽: 읽기, 상태 칸, 입력칸, 멈추기, 그 하위의 질문과 하위 줄까지 같은 꼴이다. 옆으로 밀어 넘기지 않는다. 머리는 뒤로와 "@부모 › @하위"
 function TalkSub({ id, host, top = false, out = false, touch, onSub, onUp, scale, bump }) {
   const t = useT();
-  const rows = useMobile((m) => m.rows), cards = useMobile((m) => m.cards), term = useTalkTerm(id), now = rows.get(id), last = useRef(now), boss = rows.get(host), bossName = useRef(''); if (now) last.current = now; if (boss) bossName.current = boss.name;
+  const rows = useMobile((m) => m.rows), cards = useMobile((m) => m.cards), usage = useMobile((m) => m.usage), term = useTalkTerm(id), now = rows.get(id), last = useRef(now), boss = rows.get(host), bossName = useRef(''); if (now) last.current = now; if (boss) bossName.current = boss.name;
   const gone = !now || now.state === 'exited', s = gone && last.current ? { ...last.current, ...now, state: 'exited' } : now, draft = hasDraft(id), here = top && !out, [rec, setRec] = useState(false);
   useEffect(() => { if (here) touch(id); }, [here, id, touch]);
   const fresh = here && !!now && !!(now.unseen || now.unseenSub); useEffect(() => { if (!fresh) return undefined; const h = setTimeout(() => { if (!document.hidden) touch(id); }, DWELL_MS); return () => clearTimeout(h); }, [fresh, id, touch]);
@@ -174,6 +177,7 @@ function TalkSub({ id, host, top = false, out = false, touch, onSub, onUp, scale
       <header className="mt-mp-shead">
         <button type="button" className="mt-mp-back" data-action="mp-sub-back" aria-label={t('talks.guest.back', { name: bossName.current })} onClick={onUp}><Ic d="back" /></button>
         <div className="mt-mp-title"><b><span className="nm" data-role="talk-title"><i>@{bossName.current} ›</i> @{s.name}</span></b><span>{gone ? t('talks.guest.gone') : roleName(s)}</span></div>
+        <UsagePill compact view={usage} />
         {!gone && canRead(s) && awake(s) ? <FaceSwitch className="phone" on={!term} onPick={(r) => setTalkTerm(id, r ? null : 'keep')} /> : null}
       </header>
       <section className="mt-tp-page" data-role="mp-talk" data-talk={id} data-name={s.name}>
@@ -243,6 +247,23 @@ const ASK = {
   ignore: (id) => call('decision.ignore', { id }, { kind: 'todo' }).then((r) => { cardActed(id, 'decision.ignore'); return r; }),
   send: (id, text) => call('session.send', { target: [id], text }, { kind: 'send' }),
 };
+// 터미널 질문·권한(보기를 아는 것만). 보기는 번호 글쇠(press)로, 직접 쓴 답은 판의 답하기(session.answer)로 보낸다: 판이 그 질문이 아직 떠 있는지 보고 친다
+function TermAsk({ s, a, press, after, onSent }) {
+  const t = useT(), id = s.sessionId, key = askKey(id, a), [busy, setBusy] = useState(false), h = useRef(0);
+  useEffect(() => () => clearTimeout(h.current), []);
+  const q = a.kind === 'question' && !a.question && Array.isArray(a.questions) && a.questions.length === 1 ? a.questions[0].question : null, title = askTitle(t, s, a);
+  const send = async (text) => { // → 갔는가. 가고 나서도 질문이 사라질 때까지 잠깐 단추를 막는다: 다음 화면에 번호가 들어가지 않게
+    setBusy(true); markInteracted(id); let ok = false;
+    try { const r = await call('session.answer', typedAnswer(id, a, text), { kind: 'send' }); ok = !!(r && r.sent); if (ok) onSent(); else toast(t(r && r.reason === 'not_blocked' ? 'talks.askLater' : 'talks.askGone'), 'error'); } catch (e) { toast(t('decisions.fail', { error: errText(e) }), 'error'); }
+    after(); h.current = setTimeout(() => setBusy(false), ok ? 3000 : 0); return ok;
+  };
+  return (
+    <AskShell id={key} why="ask" head={q || title} line={q || [title, (s.line && s.line.text) || ''].filter(Boolean).join(' · ')}>
+      <AskCompact s={s} a={a} t={t} press={press} bare text={!q} disabled={busy} />
+      {canType(s, a) ? <AskReply id={key} send={send} busy={busy} /> : null}
+    </AskShell>
+  );
+}
 function Runs({ id, onOpen, ...p }) { const t = useT(), l = useMobile((m) => m.rows), crew = useMemo(() => crewRows(l.values(), id, t), [l, id, t]); return <RunBlock {...p} crew={crew} onOpen={onOpen} />; }
 // cur: 지금 보는 쪽(판에 연 세션으로 알리고, 터미널을 붙인다)
 // to: 입력칸 위에 받는 이를 적는다(하위의 쪽)
@@ -268,7 +289,7 @@ function TalkPage({ s, st, card, more, cur, touch, onSub, onRec, to = false, sca
   const showTerm = alive && !sdk && (!canRead(s) || !!term), need = needsYou(s);
   const a = askNow(s, detail), here = cur && need && !showTerm && a && s.state !== 'trust_wait' && asksHere(a); // 보기를 아는 질문은 여기서 답한다. 아니면 노란 줄의 "터미널에서 답하기"
   const sent = () => setDown((x) => x + 1), [rec, setRec] = useState(false), off = st.k === 'off';
-  const ask = here ? <div className="mt-tp-ask" data-role="talk-ask" data-why="ask"><AskCompact s={s} a={a} t={t} press={press} /></div> : <AskBox key={card ? card.id : st.why || ''} s={s} st={st} card={card} more={more} acts={ASK} onSent={sent} />;
+  const ask = here ? <TermAsk key={askKey(id, a)} s={s} a={a} press={press} after={() => { touch(id); fetcher.after(700); }} onSent={sent} /> : <AskBox key={card ? card.id : st.why || ''} s={s} st={st} card={card} more={more} acts={ASK} onSent={sent} />;
   return (
     <>
       <div className="mt-ms-termarea reading" data-role="mp-termview" data-face={showTerm ? 'term' : 'read'} onPointerDown={() => { if (s.unseen) touch(id); }} onWheel={() => { if (s.unseen) touch(id); }}>

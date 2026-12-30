@@ -219,7 +219,7 @@ export function phoneHandlers(b) {
         lastAnswer: !brief && rt.lastAnswer ? clip(String(rt.lastAnswer), ANSWER_MAX) : null, lastAnswerAt: rt.lastAnswerAt || null,
         lastPrompt: !brief && rt.lastPrompt ? clip(promptTask(rt.lastPrompt), PROMPT_MAX) : null, promptAt: (rt.turn && rt.turn.startedAt) || null,
         error: sum.error ? clip(String(typeof sum.error === 'string' ? sum.error : sum.error.message || ''), ASK_TEXT_MAX) || null : null,
-        ask: a ? { ...askOf(a, { full: true }), summary: a.summary ? clip(String(a.summary), ASK_TEXT_MAX) : null, plan: a.plan ? clip(String(a.plan), PROMPT_MAX) : null, questions: Array.isArray(a.questions) ? a.questions.slice(0, 4).map((x) => ({ question: clip(String(x.question || ''), ASK_TEXT_MAX), options: (x.options || []).slice(0, 9).map((o) => clip(String(o.label || o), CHOICE_MAX)) })) : null } : null,
+        ask: a ? { ...askOf(a, { full: true }), summary: a.summary ? clip(String(a.summary), ASK_TEXT_MAX) : null, plan: a.plan ? clip(String(a.plan), PROMPT_MAX) : null, questions: Array.isArray(a.questions) ? a.questions.slice(0, 4).map((x) => ({ question: clip(String(x.question || ''), ASK_TEXT_MAX), options: (x.options || []).slice(0, 9).map((o) => clip(String(o.label || o), CHOICE_MAX)), ...(x.multiSelect ? { multiSelect: true } : {}) /* 여러 개 고르는 질문에는 "내 대화"가 직접 쓰는 칸을 두지 않는다 */ })) : null } : null,
         tail: brief || peek || s.billing === 'sdk' ? null : await tailOf(b, s, lines), /* P363: SDK 세션은 터미널 화면이 없다 */ deliveries, ...(brief ? { brief: true } : {}),
       };
     },

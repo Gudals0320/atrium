@@ -34,6 +34,7 @@ test('P414 불변식: 휴대폰 간소 페이지 머리줄에 사용량 알약�
   const app = read('../src/renderer/MobileApp.jsx');
   assert.match(app, /<UsagePill compact view=\{usage\} \/>/);
   assert.match(app, /useMobile\(\(m\) => m\.usage\)/);
+  assert.equal((read('../src/renderer/MobileTalks.jsx').match(/<UsagePill compact view=\{usage\} \/>/g) || []).length, 2, '"내 대화"의 대화 화면과 하위의 쪽 머리에도');
   const ms = read('../src/renderer/mobile-store.js');
   assert.match(ms, /api\.on\('usage\.updated'/);
   assert.match(ms, /if \(r\.usage !== undefined\) state\.usage/);

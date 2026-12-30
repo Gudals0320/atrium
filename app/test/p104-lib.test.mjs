@@ -14,11 +14,15 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const R = (...p) => fs.readFileSync(path.join(ROOT, 'src', 'renderer', ...p), 'utf8');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// session.answer는 "내 대화"(휴대폰)의 질문에 직접 쓴 답 하나만 부른다(2026-12-30 사용자 "질문의 내가직접쓴응답칸 항상추가"). 글을 글쇠로 치면 질문이 바뀌었을 때 다른 화면에 들어가므로
+// 판이 그 질문이 아직 떠 있는지 보고 치는 이 길로 보낸다. 보기 단추는 그대로 session.keys이고, 다른 파일은 여전히 부르지 않는다
+const TYPED_ANSWER = 'MobileTalks.jsx';
 test('답하기 UI가 없다: ApprovalCard, 승인 줄과 휴대폰 카드의 클래스, 창의 session.answer 부르기', () => {
   assert.equal(fs.existsSync(path.join(ROOT, 'src', 'renderer', 'ApprovalCard.jsx')), false);
   const all = fs.readdirSync(path.join(ROOT, 'src', 'renderer')).filter((f) => /\.(jsx?|css)$/.test(f)).map((f) => [f, R(f)]);
   for (const [f, src] of all) {
-    assert.ok(!/ApprovalCard|ANSWER_H|['"]session\.answer['"]|mt-answer|mt-a-(yes|no|term|more|wait)\b|mt-ph-answer|mt-ph-cardback|dismissAsk|dismissedAsks/.test(src), f);
+    assert.equal((src.match(/['"]session\.answer['"]/g) || []).length, f === TYPED_ANSWER ? 1 : 0, f);
+    assert.ok(!/ApprovalCard|ANSWER_H|mt-answer|mt-a-(yes|no|term|more|wait)\b|mt-ph-answer|mt-ph-cardback|dismissAsk|dismissedAsks/.test(src), f);
   }
   const node = R('SessionNode.jsx');
   assert.ok(!/ asking'/.test(node), '노드에 asking 표시가 없다');

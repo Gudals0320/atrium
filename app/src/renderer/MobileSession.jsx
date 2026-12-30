@@ -59,7 +59,7 @@ function useNarrow() { const [n, set] = useState(() => matchMedia(NARROW).matche
 function useNow(ms) { const [n, set] = useState(Date.now()); useEffect(() => { const id = setInterval(() => set(Date.now()), ms); return () => clearInterval(id); }, [ms]); return n; }
 const wsNameOf = (ws, key) => { const w = ws.find((x) => x.key === key); return w ? w.name : key ? String(key).split('/').filter(Boolean).slice(-1)[0] : ''; };
 function stateText(t, s) { if (s.kind === 'shell' && s.state !== 'sleeping' && s.state !== 'exited') return shellStateText(s); if (isDone(s)) return t('mobile.done'); return STATE_LABEL[s.state] || s.state; }
-const askTitle = (t, s, a) => (s.state === 'trust_wait' ? t('phone.ask_trust') : a && a.kind === 'permission' ? t('phone.ask_permission', { tool: a.tool || '' }) : t(`phone.ask_${(s.line && s.line.key) || 'screen'}`));
+export const askTitle = (t, s, a) => (s.state === 'trust_wait' ? t('phone.ask_trust') : a && a.kind === 'permission' ? t('phone.ask_permission', { tool: a.tool || '' }) : t(`phone.ask_${(s.line && s.line.key) || 'screen'}`));
 
 // ---------- 터미널 묶음(늦게 읽기) ----------
 let termMod = null;
@@ -83,16 +83,17 @@ export function TermPane({ s, scale, direct, onDirectEnd }) {
 
 // ---------- 기다리는 요청(겹친 카드 한 장) ----------
 // 묻는 것과 보기 단추(홈 응답 필요 카드와 같은 PhoneAsk.jsx, 줄이지 않는다), Esc. 넘치면 카드 안에서 스크롤한다
-export function AskCompact({ s, a, t, press }) {
+// bare: 테두리와 제목 없이("내 대화"의 접는 상자가 그린다. MobileTalks.jsx TermAsk), text: 묻는 글도 그릴까, disabled: 답을 보내는 중
+export function AskCompact({ s, a, t, press, bare = false, text = true, disabled = false }) {
   const btns = s.state === 'trust_wait' ? [] : choiceButtons(a);
   const line = (s.line && s.line.text) || '';
   return (
-    <div className="mt-mp-card need mt-ms-askcard" data-role="mp-term-ask">
-      <div className="mt-mp-q">{askTitle(t, s, a)}</div>
-      <AskText a={a} fallback={line} />
+    <div className={bare ? 'mid' : 'mt-mp-card need mt-ms-askcard'} data-role="mp-term-ask">
+      {bare ? null : <div className="mt-mp-q">{askTitle(t, s, a)}</div>}
+      {text ? <AskText a={a} fallback={line} /> : null}
       <div className="mt-mp-acts">
-        <ChoiceButtons btns={btns} press={press} keepFocus={noFocus} />
-        {s.state !== 'trust_wait' && <button type="button" className="mt-mp-btn ghost" data-mp-choice="esc" onPointerDown={noFocus} onClick={() => press('esc')}>Esc</button>}
+        <ChoiceButtons btns={btns} press={press} disabled={disabled} keepFocus={noFocus} />
+        {s.state !== 'trust_wait' && <button type="button" className="mt-mp-btn ghost" data-mp-choice="esc" disabled={disabled} onPointerDown={noFocus} onClick={() => press('esc')}>Esc</button>}
       </div>
     </div>
   );
