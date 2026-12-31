@@ -46,7 +46,7 @@ import { resolveLauncher } from './launchers.mjs';
 import { WT_NAME_RE, wtBranch, autoName, findClaudeWt, wtFolderTaken, boardWtBase, isSlotWorktree } from './worktree-names.mjs';
 import { STATUS_ARGS, parseStatusZ, dirtyEntries } from './land-git.mjs';
 import { keepMemos } from './land.mjs';
-import { childWtDir, boardWtRoot, checkWtRoot, makeChildWorktree, undoChildWorktree, occupiedWorktrees } from './child-worktree.mjs'; // P386: 워크트리 위치·슬롯 풀
+import { childWtDir, boardWtRoot, checkWtRoot, makeChildWorktree, undoChildWorktree, occupiedWorktrees, withRepoLock, isSlotBusy } from './child-worktree.mjs'; // P386: 워크트리 위치·슬롯 풀
 import { parseWorktreeList } from './worktree-areas.mjs'; // P337
 
 function apiError(code, message, extra = {}) { return Object.assign(new Error(message), { code }, extra); }
@@ -380,37 +380,40 @@ export class WorktreeSessions {
     const args = discardGitArgs(job);
     const slot = job.root && job.path && isSlotWorktree(job.path, job.root, boardWtRoot(this.b));
     if (slot) {
-      // force가 아니면 미추적·수정 파일 유실을 막기 위해 작업 트리가 깨끗한지(판 런타임 제외) 먼저 확인한다
-      if (!job.force) {
-        const st = await gitRun(['-C', job.path, ...STATUS_ARGS]);
-        if (!st.ok || dirtyEntries(parseStatusZ(st.out), job.path).length > 0) return { removed: false, branchDeleted: false, error: 'dirty' };
-      }
-      const memo = keepMemos(job.path, job.root);
-      if (!memo.ok && !job.force) return { removed: false, branchDeleted: false, error: 'memo_failed' };
-      const hasTarget = job.target ? !!(await revOf(job.root, 'refs/heads/' + job.target).catch(() => null)) : false;
-      const baseRef = hasTarget ? 'refs/heads/' + job.target : 'HEAD';
-      let parked = false, first = null, last = null;
-      for (let i = 0; i < tries && !parked; i++) {
-        if (i) await new Promise((res) => setTimeout(res, waitMs));
-        const r = await gitRun(['-C', job.path, 'checkout', '--detach', ...(job.force ? ['--force'] : []), baseRef]);
-        parked = r.ok; last = r.err; if (!r.ok && first == null) first = r.err;
-      }
-      if (!parked) return { removed: false, branchDeleted: false, error: clip('git checkout --detach: ' + String(first || last || '').trim(), 300) };
-      let cleaned = false, clErr = '';
-      for (let i = 0; i < tries && !cleaned; i++) {
-        if (i) await new Promise((res) => setTimeout(res, waitMs));
-        const cl = await gitRun(['-C', job.path, 'clean', '-fd']);
-        cleaned = cl.ok; if (!cl.ok) clErr = cl.err;
-      }
-      if (!cleaned) return { removed: false, branchDeleted: false, error: clip('git clean -fd: ' + String(clErr).trim(), 300) };
-      if (memo.ok) {
-        const pdir = path.join(job.path, '.atrium', 'progress');
-        try { for (const f of fs.readdirSync(pdir)) if (f.endsWith('.md')) try { fs.unlinkSync(path.join(pdir, f)); } catch {} } catch {}
-      }
-      if (this.b.worktrees) this.b.worktrees.kick('worktree discard');
-      if (!args.branch) return { removed: true, parked: true, branchDeleted: false, error: null };
-      const d = await gitRun(args.branch);
-      return { removed: true, parked: true, branchDeleted: d.ok, error: d.ok ? null : clip('git branch -D: ' + d.err.trim(), 300) };
+      return withRepoLock(job.root, async () => {
+        if (isSlotBusy(this.b, job.path)) return { removed: false, branchDeleted: false, error: 'slot_claimed' };
+        // force가 아니면 미추적·수정 파일 유실을 막기 위해 작업 트리가 깨끗한지(판 런타임 제외) 먼저 확인한다
+        if (!job.force) {
+          const st = await gitRun(['-C', job.path, ...STATUS_ARGS]);
+          if (!st.ok || dirtyEntries(parseStatusZ(st.out), job.path).length > 0) return { removed: false, branchDeleted: false, error: 'dirty' };
+        }
+        const memo = keepMemos(job.path, job.root);
+        if (!memo.ok && !job.force) return { removed: false, branchDeleted: false, error: 'memo_failed' };
+        const hasTarget = job.target ? !!(await revOf(job.root, 'refs/heads/' + job.target).catch(() => null)) : false;
+        const baseRef = hasTarget ? 'refs/heads/' + job.target : 'HEAD';
+        let parked = false, first = null, last = null;
+        for (let i = 0; i < tries && !parked; i++) {
+          if (i) await new Promise((res) => setTimeout(res, waitMs));
+          const r = await gitRun(['-C', job.path, 'checkout', '--detach', ...(job.force ? ['--force'] : []), baseRef]);
+          parked = r.ok; last = r.err; if (!r.ok && first == null) first = r.err;
+        }
+        if (!parked) return { removed: false, branchDeleted: false, error: clip('git checkout --detach: ' + String(first || last || '').trim(), 300) };
+        let cleaned = false, clErr = '';
+        for (let i = 0; i < tries && !cleaned; i++) {
+          if (i) await new Promise((res) => setTimeout(res, waitMs));
+          const cl = await gitRun(['-C', job.path, 'clean', '-fd']);
+          cleaned = cl.ok; if (!cl.ok) clErr = cl.err;
+        }
+        if (!cleaned) return { removed: false, branchDeleted: false, error: clip('git clean -fd: ' + String(clErr).trim(), 300) };
+        if (memo.ok) {
+          const pdir = path.join(job.path, '.atrium', 'progress');
+          try { for (const f of fs.readdirSync(pdir)) if (f.endsWith('.md')) try { fs.unlinkSync(path.join(pdir, f)); } catch {} } catch {}
+        }
+        if (this.b.worktrees) this.b.worktrees.kick('worktree discard');
+        if (!args.branch) return { removed: true, parked: true, branchDeleted: false, error: null };
+        const d = await gitRun(args.branch);
+        return { removed: true, parked: true, branchDeleted: d.ok, error: d.ok ? null : clip('git branch -D: ' + d.err.trim(), 300) };
+      });
     }
     if (job.path) dropLinks(job.path); // 링크(junction)는 링크만 먼저 지운다(wt-leftovers.mjs)
     let r = null, first = null, half = false, leftover = null;

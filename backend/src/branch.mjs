@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { workspaceOf, gitProbe } from './git.mjs';
-import { boardMakesWorktree, makeChildWorktree, undoChildWorktree, omoMainWarning, omoBranchNote, boardWtRoot, occupiedWorktrees } from './child-worktree.mjs'; // P382: 다른 하네스의 --worktree, OMO 경고
+import { boardMakesWorktree, makeChildWorktree, undoChildWorktree, omoMainWarning, omoBranchNote, boardWtRoot, occupiedWorktrees, withRepoLock, isSlotBusy } from './child-worktree.mjs'; // P382: 다른 하네스의 --worktree, OMO 경고
 import { isSlotWorktree } from './worktree-names.mjs';
 import { uploadsReadRule } from './uploads.mjs'; // P162
 import { ROLE_RE } from './links.mjs';
@@ -1372,19 +1372,23 @@ export class Branch {
       try {
         const r = await b.kill({ session: id, confirm: true }); if (!r.closed) this.byParentKill.delete(id);
         let cleanJob = kj;
-        // 고정 슬롯 워크트리 워커를 child-kill로 닫았을 때: 깨끗하고 합쳐졌으면(커밋 없는 새 워커 포함) 30분 유예를 기다리지 않고 즉시 detached 주차해 다음 워커가 같은 슬롯을 바로 재사용하게 한다
+        let cleaned = null;
+        // 고정 슬롯 워크트리 워커를 child-kill로 닫았을 때: 깨끗하고 합쳐졌으면(커밋 없는 새 워커 포함) 30분 유예를 기다리지 않고 즉시 detached 주차해 다음 워커가 같은 슬롯을 바로 재사용하게 한다.
+        // withRepoLock 안에서 점유·브랜치 확인과 주차를 함께 실행해 동시 makeChildWorktree와의 경합을 막는다.
         if (!cleanJob && slotWt && r.closed && this.lander) {
-          const occ = occupiedWorktrees(b).map((p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase());
-          const wk = String(slotWt.worktree).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-          if (!occ.some((o) => o === wk || o.startsWith(wk + '/'))) {
+          cleaned = await withRepoLock(slotWt.root, async () => {
+            if (isSlotBusy(b, slotWt.worktree)) return null;
             const pr = await gitProbe(slotWt.worktree).catch(() => null);
             const target = await this.lander.baseTarget(slotWt.root, null, this.lander.config(slotWt.root)).catch(() => null);
-            if (pr && pr.isRepo && pr.branch && target) cleanJob = { root: slotWt.root, worktree: slotWt.worktree, branch: pr.branch, target, keepBranch: true };
-          }
+            if (!pr || !pr.isRepo || !pr.branch || !target) return null;
+            cleanJob = { root: slotWt.root, worktree: slotWt.worktree, branch: pr.branch, target, keepBranch: true };
+            return this.lander.clean(cleanJob, { locked: true });
+          }).catch((e) => ({ ok: false, why: e.code || e.message }));
+        } else if (cleanJob && r.closed && this.lander) {
+          cleaned = await this.lander.clean(cleanJob).catch((e) => ({ ok: false, why: e.code || e.message })); // 깨끗하고 대상에 들었을 때만 지운다/주차한다(clean이 다시 본다)
         }
-        const cleaned = cleanJob && r.closed && this.lander ? await this.lander.clean(cleanJob).catch((e) => ({ ok: false, why: e.code || e.message })) : null; // 깨끗하고 대상에 들었을 때만 지운다/주차한다(clean이 다시 본다)
-        if (cleaned) { b.store.addEvent(id, 'land_cleanup', { path: cleanJob.worktree, by: 'child-kill', ...cleaned }); this.lander.changed(null); }
-        killed.push({ name: x.name, closed: !!r.closed, ...(cleaned ? { worktree: cleaned.ok ? 'removed' : 'kept:' + (cleaned.why || '?') } : {}), ...(cleaned && cleaned.ignored ? { note: this.lander.ignoredText(lang, cleanJob, cleaned).replace(/^\[Atrium\] /, '') } : {}) }); // note: 무시 파일을 옮긴 자리, 또는 옮기지 못해 워크트리를 남긴 까닭
+        if (cleaned) { b.store.addEvent(id, 'land_cleanup', { path: (cleanJob || slotWt).worktree, by: 'child-kill', ...cleaned }); this.lander.changed(null); }
+        killed.push({ name: x.name, closed: !!r.closed, ...(cleaned ? { worktree: cleaned.ok ? 'removed' : 'kept:' + (cleaned.why || '?') } : {}), ...(cleaned && cleaned.ignored && cleanJob ? { note: this.lander.ignoredText(lang, cleanJob, cleaned).replace(/^\[Atrium\] /, '') } : {}) }); // note: 무시 파일을 옮긴 자리, 또는 옮기지 못해 워크트리를 남긴 까닭
       }
       catch (e) { this.byParentKill.delete(id); killed.push({ name: x.name, closed: false, error: e.code || e.message }); }
     }

@@ -10,6 +10,7 @@ import { pollAgy, agyItems } from '../src/agy-tasks.mjs';
 import { UnitStops, BG_STALL_MS } from '../src/unit-stops.mjs';
 import { registerProgressReader, registerKindProgress, PROGRESS_READERS, KIND_PROGRESS } from '../src/inner-progress.mjs';
 import { DeliveryQueue, canTypeNow, steerBlock, ASIDE_NOW_KINDS } from '../src/delivery.mjs';
+import { promptOnScreen } from '../src/screen.mjs';
 import { newRuntime, applyTermStatus, applyAgentReleased, applyExitText, applyHook, deriveState } from '../src/state.mjs';
 import { agyHome } from './agy-home.mjs';
 
@@ -405,6 +406,152 @@ test('AGY 일하는 중 스티어링: 빈 입력 칸이면 넣고 화면(▸ 줄
   assert.deepEqual(sends, ['steer msg', 'queued then steer']);
   assert.equal(d2.status, 'confirmed');
   assert.equal(d2.reason, 'now_typed');
+});
+
+test('AGY 스티어링 회귀(P1): 일하는 중 Enter 누락(_recover 재시도)·30초 미확인 unconfirmed 탈출·일하는 중 슬래시 명령 데드락 방지', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 3_000_000 });
+
+  // 1) 일하는 중 AGY 스티어링에서 Enter 누락(box === 'ours') → submitEnterMs 뒤 _recover가 Enter를 누르고 확인된다
+  let look1 = { box: 'empty', seen: false, noResend: true };
+  let enters1 = 0;
+  const q1 = new DeliveryQueue({
+    store: fakeStore(),
+    cfg: {
+      submitConfirmMs: 30000, deliveryMaxWaitMs: 900000, inputQuietMs: 0,
+      submitEnterMs: 3000, submitRetryMs: 6000, submitRetries: 2,
+      screenCheckMs: 500, typeCheckMs: 500,
+    },
+    view: () => ({ state: 'working', bgOnly: false, kind: 'agy', hooked: false, termConnected: true, agentPresent: true, closed: false, held: false }),
+    send: async () => { look1 = { box: 'ours', seen: false, noResend: true }; },
+    inspect: async () => look1,
+    pressEnter: async () => { enters1++; look1 = { box: 'empty', seen: true, steerSeen: true, noResend: true }; },
+  });
+  const run1 = async (ms, every = 500) => { for (let x = 0; x < ms; x += every) { t.mock.timers.tick(every); q1.pump(); await flush(); } };
+  const d1 = q1.enqueue('g1', 'retry enter steer', { typeNow: true, aside: true });
+  await run1(5000);
+  assert.equal(enters1, 1, '일하는 중 AGY 스티어링에서 box=ours면 _recover가 Enter를 재시도해야 한다');
+  assert.equal(d1.status, 'confirmed');
+  assert.equal(d1.reason, 'screen');
+
+  // 2) 일하는 중 AGY 스티어링이 끝내 화면에 안 보이면(box=empty, seen=false) 데드락 없이 30초 뒤 unconfirmed로 탈출한다
+  let look2 = { box: 'empty', seen: false, noResend: true };
+  const q2 = new DeliveryQueue({
+    store: fakeStore(),
+    cfg: {
+      submitConfirmMs: 30000, deliveryMaxWaitMs: 900000, inputQuietMs: 0,
+      submitEnterMs: 3000, submitRetryMs: 6000, submitRetries: 2,
+      screenCheckMs: 500, typeCheckMs: 500,
+    },
+    view: () => ({ state: 'working', bgOnly: false, kind: 'agy', hooked: false, termConnected: true, agentPresent: true, closed: false, held: false }),
+    send: async () => { look2 = { box: 'empty', seen: false, noResend: true }; },
+    inspect: async () => look2,
+    pressEnter: async () => {},
+  });
+  const run2 = async (ms, every = 500) => { for (let x = 0; x < ms; x += every) { t.mock.timers.tick(every); q2.pump(); await flush(); } };
+  const d2 = q2.enqueue('g2', 'lost steer msg', { typeNow: true, aside: true });
+  await run2(36000);
+  assert.equal(d2.status, 'unconfirmed', '30초 submitConfirmMs 뒤 unconfirmed로 탈출해야 한다');
+
+  // 3) 일하는 중 AGY 슬래시 명령(/tasks)도 _slashTick으로 빠르게 확인되고 미확인 시 slashConfirmMs로 탈출한다
+  let look3 = { box: 'empty', seen: false, noResend: true };
+  const q3 = new DeliveryQueue({
+    store: fakeStore(),
+    cfg: {
+      submitConfirmMs: 30000, deliveryMaxWaitMs: 900000, inputQuietMs: 0,
+      submitEnterMs: 3000, submitRetryMs: 6000, submitRetries: 2,
+      screenCheckMs: 500, typeCheckMs: 500, slashLookMs: 1000, slashEveryMs: 1000, slashConfirmMs: 8000,
+    },
+    view: () => ({ state: 'working', bgOnly: false, kind: 'agy', hooked: false, termConnected: true, agentPresent: true, closed: false, held: false }),
+    send: async () => {},
+    inspect: async () => look3,
+  });
+  const run3 = async (ms, every = 500) => { for (let x = 0; x < ms; x += every) { t.mock.timers.tick(every); q3.pump(); await flush(); } };
+  const d3 = q3.enqueue('g3', '/tasks', { typeNow: true, aside: true });
+  await run3(2000);
+  assert.equal(d3.slash, true);
+  assert.equal(d3.status, 'confirmed');
+  assert.equal(d3.reason, 'command');
+
+  look3 = { box: 'unknown', seen: false, noResend: true };
+  const q4 = new DeliveryQueue({
+    store: fakeStore(),
+    cfg: {
+      submitConfirmMs: 30000, deliveryMaxWaitMs: 900000, inputQuietMs: 0,
+      submitEnterMs: 3000, submitRetryMs: 6000, submitRetries: 2,
+      screenCheckMs: 500, typeCheckMs: 500, slashLookMs: 1000, slashEveryMs: 1000, slashConfirmMs: 8000,
+    },
+    view: () => ({ state: 'working', bgOnly: false, kind: 'agy', hooked: false, termConnected: true, agentPresent: true, closed: false, held: false }),
+    send: async () => { look3 = { box: 'unknown', seen: false, noResend: true }; },
+    inspect: async () => look3,
+  });
+  const run4 = async (ms, every = 500) => { for (let x = 0; x < ms; x += every) { t.mock.timers.tick(every); q4.pump(); await flush(); } };
+  // 시작 전에는 빈 입력 칸으로 통과시켜 send 후 unknown으로 전환
+  look3 = { box: 'empty', seen: false, noResend: true };
+  const d4 = q4.enqueue('g4', '/tasks', { typeNow: true, aside: true });
+  await run4(10000);
+  assert.equal(d4.status, 'unconfirmed');
+  assert.equal(d4.reason, 'command_unseen');
+});
+
+test('AGY 스티어링 거짓 확인 방지(P1): box.above 기존 대화 부분 일치로는 confirmed 되지 않고 ▸ 큐잉 줄만 인정한다', async (t) => {
+  const RULE = '─'.repeat(40);
+  const agyScr = (above) => [...above, RULE, '> ', RULE, '  gemini-4-neon-medium'].join('\n');
+
+  // 1) 기존 대화 줄에 우연히 같은 구문이 포함돼 있어도 steerSeen은 false
+  const falsePosScr = agyScr(['  ● 이전에 계속 진행해 보겠습니다.']);
+  const rFalse = promptOnScreen(falsePosScr, '계속 진행해', 'agy');
+  assert.equal(rFalse.box, 'empty');
+  assert.equal(rFalse.seen, true, '일반 턴/bgOnly 호환용 seen은 유지');
+  assert.equal(rFalse.steerSeen, false, '▸ 표식이 없으므로 스티어링 확인은 거짓');
+  assert.equal(promptOnScreen(falsePosScr, '계속 진행해', 'agy', { steer: true }).seen, false);
+
+  // 2) 다른 큐잉 줄 안에 부분 문자열로만 들어 있어도 steerSeen은 false
+  const otherQueuedScr = agyScr(['  ▸ 다른 지시 계속 진행해']);
+  assert.equal(promptOnScreen(otherQueuedScr, '계속 진행해', 'agy').steerSeen, false);
+
+  // 3) AGY 큐잉 표식('▸ ') 줄의 시작이 일치하면 steerSeen은 true(좁은 터미널 말줄임표 포함)
+  const queuedScr = agyScr(['  ▸ 계속 진행해']);
+  assert.equal(promptOnScreen(queuedScr, '계속 진행해', 'agy').steerSeen, true);
+  const truncScr = agyScr(['  ▸ 백엔드 런타임 경합 4건을 전부…']);
+  assert.equal(promptOnScreen(truncScr, '백엔드 런타임 경합 4건을 전부 수정해 주세요', 'agy').steerSeen, true);
+
+  // 4) DeliveryQueue 종단 확인: 일하는 중 스티어링은 기존 대화 부분 일치로 거짓 confirmed 되지 않고 ▸ 줄이 떠야 confirmed
+  t.mock.timers.enable({ apis: ['Date'], now: 4_000_000 });
+  let scr = falsePosScr;
+  const q = new DeliveryQueue({
+    store: fakeStore(),
+    cfg: {
+      submitConfirmMs: 30000, deliveryMaxWaitMs: 900000, inputQuietMs: 0,
+      submitEnterMs: 3000, submitRetryMs: 6000, submitRetries: 2,
+      screenCheckMs: 500, typeCheckMs: 500,
+    },
+    view: () => ({ state: 'working', bgOnly: false, kind: 'agy', hooked: false, termConnected: true, agentPresent: true, closed: false, held: false }),
+    send: async () => {},
+    inspect: async (_sid, text) => ({ ...promptOnScreen(scr, text, 'agy'), noResend: true }),
+  });
+  const run = async (ms, every = 250) => { for (let x = 0; x < ms; x += every) { t.mock.timers.tick(every); q.pump(); await flush(); } };
+  const d = q.enqueue('g1', '계속 진행해', { typeNow: true, aside: true });
+  await run(2000);
+  assert.equal(d.status, 'sent', '기존 대화 부분 일치만으로는 confirmed 되면 안 된다');
+
+  scr = queuedScr;
+  await run(1000);
+  assert.equal(d.status, 'confirmed', '▸ 큐잉 줄이 뜨면 정상적으로 confirmed 된다');
+  assert.equal(d.reason, 'screen');
+
+  // 5) bgOnly 일반 턴 전달(d.typed=false)은 기존처럼 일반 대화 줄 일치로도 정상 확인된다(회귀 없음)
+  const qBg = new DeliveryQueue({
+    store: fakeStore(),
+    cfg: { submitConfirmMs: 30000, deliveryMaxWaitMs: 900000, inputQuietMs: 0, screenCheckMs: 500 },
+    view: () => ({ state: 'working', bgOnly: true, kind: 'agy', hooked: false, termConnected: true, agentPresent: true, closed: false, held: false }),
+    send: async () => {},
+    inspect: async (_sid, text) => ({ ...promptOnScreen(falsePosScr, text, 'agy'), noResend: true }),
+  });
+  const dBg = qBg.enqueue('g2', '계속 진행해');
+  for (let x = 0; x < 1500; x += 250) { t.mock.timers.tick(250); qBg.pump(); await flush(); }
+  assert.equal(dBg.typed, false);
+  assert.equal(dBg.status, 'confirmed');
+  assert.equal(dBg.reason, 'screen');
 });
 
 // ---------- 4. state.mjs: hooked: false AGY 시작 직후 종료 화면 오류 수집 ----------

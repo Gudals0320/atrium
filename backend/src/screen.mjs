@@ -472,24 +472,39 @@ export function dshInputBox(text) {
 // 보낸 글(prompt)과 화면을 견준다 → { box: 'ours' | 'empty' | 'other' | 'unknown', seen(입력 칸 위에 보낸 글 첫머리가 보인다 = 이미 들어갔을 수 있다) }
 // 긴 글은 입력 칸에서 접히거나([Pasted text #1 +N lines], Codex는 [Pasted Content N chars]) 잘릴 수 있어 첫머리(40자)로 본다. kind: 'claude' | 'codex'
 const flatText = (s) => String(s || '').replace(/\s+/g, ' ').trim();
-export function promptOnScreen(screenText, prompt, kind = 'claude') {
+// AGY 일하는 중 스티어링 확인: 위쪽 기존 대화 줄의 우연한 부분 일치로 거짓 확인이 나지 않도록 AGY 큐잉 표식('▸ ') 줄의 시작 일치만 인정한다.
+function agySteerLineMatches(line, head30, first) {
+  const m = /^\s*▸\s+(.*)$/.exec(String(line || ''));
+  if (!m) return false;
+  const f = flatText(m[1]);
+  if (!f || !head30) return false;
+  if (f.startsWith(head30)) return true;
+  if (first && (f === first || (first.length >= 8 && first.length < 30 && f.startsWith(first)))) return true;
+  const cut = f.replace(/(?:…|\.\.\.)$/, '').trim();
+  return cut.length >= 8 && head30.startsWith(cut);
+}
+export function promptOnScreen(screenText, prompt, kind = 'claude', { steer = false } = {}) {
   const box = kind === 'codex' ? codexInputBox(screenText) : kind === 'dsh' ? dshInputBox(screenText) : kind === 'hermes' ? hermesInputBox(screenText) : kind === 'omo' ? omoInputBox(screenText) : kind === 'agy' ? agyInputBox(screenText) : claudeInputBox(screenText); // P270: dsh. P298: hermes. P383: omo
   const want = flatText(prompt);
   const head = want.slice(0, 40);
+  const head30 = head.slice(0, 30);
   // P184: 여러 줄 글은 화면에서 첫 줄 뒤가 다음 줄로 넘어간다. 첫 줄이 짧으면(30자 미만) 그 첫 줄(8자 이상)로도 본다
   const first = flatText(String(prompt || '').split('\n').find((l) => l.trim()) || '').slice(0, 30);
-  const seen = !!head && box.above.some((l) => { const f = flatText(l); return f.includes(head.slice(0, 30)) || (first.length >= 8 && first.length < 30 && f.includes(first)); });
-  if (!box.found) return { box: 'unknown', seen };
-  if (!box.text) return { box: 'empty', seen };
+  const steerSeen = kind === 'agy' && !!head30 && box.above.some((l) => agySteerLineMatches(l, head30, first));
+  const rawSeen = !!head && box.above.some((l) => { const f = flatText(l); return f.includes(head30) || (first.length >= 8 && first.length < 30 && f.includes(first)); });
+  const seen = kind === 'agy' ? (steer ? steerSeen : rawSeen || steerSeen) : rawSeen;
+  const extra = kind === 'agy' && seen ? { steerSeen } : {};
+  if (!box.found) return { box: 'unknown', seen, ...extra };
+  if (!box.text) return { box: 'empty', seen, ...extra };
   // P126: 입력 칸 앞뒤의 마우스 보고 글(ESC가 떨어져 글로 들어간 `[<65;101;61M`)은 사람의 글이 아니다. 떼고 견준다(noise에 남긴다)
   const noise = (box.text.match(MOUSE_NOISE_G) || []).join('');
   const text = noise ? box.text.replace(MOUSE_NOISE_G, '').trim() : box.text;
-  if (!text) return { box: 'empty', seen, ...(noise ? { noise } : {}) };
+  if (!text) return { box: 'empty', seen, ...extra, ...(noise ? { noise } : {}) };
   const pasted = /^\[Past(ed text #\d+|ed Content)/.test(text) && (/\n/.test(String(prompt)) || want.length > 200);
   const bare = (s) => s.replace(/\s+/g, ''); // 화면 폭에서 꺾인 줄을 이을 때 낱말 가운데 빈칸이 생긴다
   const bx = bare(text), wn = bare(want);
-  if (bx.startsWith(bare(head)) || (bx.length >= 12 && wn.startsWith(bx)) || pasted) return { box: 'ours', seen, ...(noise ? { noise } : {}) };
-  return { box: 'other', seen, ...(noise ? { noise } : {}) };
+  if (bx.startsWith(bare(head)) || (bx.length >= 12 && wn.startsWith(bx)) || pasted) return { box: 'ours', seen, ...extra, ...(noise ? { noise } : {}) };
+  return { box: 'other', seen, ...extra, ...(noise ? { noise } : {}) };
 }
 // P264: Codex에 붙여 넣은 글이 입력 칸에 다 들어갔는가. Windows Codex는 큰 붙여 넣기를 글자 수에 비례해 천천히 받고(4,300자에 약 3초, 1만 자는 5초 넘게)
 //   다 받기 전에 들어온 Enter를 붙여 넣은 글의 줄바꿈으로 받는다. 1,000자가 넘으면 입력 칸이 "[Pasted Content N chars]"로 접히므로 N이 보낸 글자 수에 닿았는지,

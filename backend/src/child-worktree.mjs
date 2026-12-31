@@ -31,10 +31,19 @@ function gitRun(args, timeout = 30000, raw = false) {
   return new Promise((res) => execFile('git', args, { encoding: 'utf8', windowsHide: true, timeout }, (err, out, errOut) => res({ ok: !err, out: raw ? String(out || '') : String(out || ''), err: String(errOut || (err && err.message) || '') })));
 }
 
-// 동시에 띄우는 비-Claude 워크트리 세션이 b.spawn 등록 전에 같은 빈 슬롯을 잡지 않도록 임시 점유하고 리포별로 직렬화한다
+// 동시에 띄우는 비-Claude 워크트리 세션이 b.spawn 등록 전에 같은 빈 슬롯을 잡지 않도록 임시 점유하고 리포별로 직렬화한다.
+// 슬롯 주차(land.mjs · worktree-session.mjs · branch.mjs)도 같은 잠금을 공유해 주차 중 신규 워커 할당과의 경합을 막는다.
 const claimedSlots = new Set();
 const repoLocks = new Map();
-function withRepoLock(root, fn) {
+export const isSlotClaimed = (dir) => claimedSlots.has(normKey(dir));
+// 슬롯이 임시 점유(claimedSlots) 중이거나 살아 있는 로컬 세션에 의해 점유(occupiedWorktrees) 중인지 확인한다
+export function isSlotBusy(b, dir) {
+  const k = normKey(dir);
+  if (!k) return false;
+  if (claimedSlots.has(k)) return true;
+  return occupiedWorktrees(b).some((p) => { const o = normKey(p); return o === k || o.startsWith(k + '/'); });
+}
+export function withRepoLock(root, fn) {
   const key = normKey(root);
   const prev = repoLocks.get(key) || Promise.resolve();
   const next = prev.catch(() => {}).then(fn);

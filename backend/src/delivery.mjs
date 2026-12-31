@@ -451,6 +451,10 @@ export class DeliveryQueue extends EventEmitter {
     const d = this._head(sessionId);
     return !!d && d.status === 'sent' && d.screenWhy === 'in_box';
   }
+  _screenConfirmed(d, look) {
+    const box = look ? look.box : 'unknown';
+    return !!look && (box === 'empty' || box === 'other') && !!look.seen && !(d.typed && look.steerSeen === false);
+  }
   async _checkScreen(d) {
     if (d.screenChecking) return;
     d.screenChecking = true; d.screenAt = Date.now();
@@ -458,7 +462,7 @@ export class DeliveryQueue extends EventEmitter {
       const look = await this.inspect(d.sessionId, wireOf(d)).catch(() => null);
       if (d.status !== 'sent' || !this.items.has(d.deliveryId)) return;
       const box = look ? look.box : 'unknown';
-      if ((box === 'empty' || box === 'other') && look.seen) {
+      if (this._screenConfirmed(d, look)) {
         this._set(d, 'confirmed', 'screen', { confirmedAt: Date.now() });
         setImmediate(() => this.pump());
         return;
@@ -626,23 +630,22 @@ export class DeliveryQueue extends EventEmitter {
           if (seen) { this._set(d, 'confirmed', 'record', { confirmedAt: now }); setImmediate(() => this.pump()); continue; }
         }
         if (this._isRecordOnly(d)) { this._recordWait(d, sid, now); continue; } // P434: 기록으로만 확인한다. 그동안 이 세션의 뒤 글은 판 대기열에서 기다린다
-        if (!d.slashKnown && !d.typed) this._markSlash(d); // P445: 백엔드가 다시 떠 되살린 보낸 전달(메모리의 표시가 없다)도 슬래시·셸 명령이면 그 길로(다시 보내지 않는다)
-        if (d.slash) { this._slashTick(d, sid, now); continue; } // P442: 로컬 슬래시 명령은 화면으로 빨리 한 번 확인한다. 다시 보내지 않는다(bgOnly AGY에서도 _screenConfirms보다 먼저 탄다)
-        // P184: Codex는 보낸 뒤 screenCheckMs마다 화면을 보고 제출을 확인한다(working이 오면 곧바로도 본다)
-        if (this._screenConfirms(d) && now - (d.screenAt || d.sentAt) >= this._screenMs()) { this._checkScreen(d); continue; }
+        if (!d.slashKnown) this._markSlash(d); // P445: 백엔드가 다시 떠 되살린 보낸 전달(메모리의 표시가 없다)과 일하는 중 AGY 슬래시 명령도 그 길로(다시 보내지 않는다)
+        if (d.slash) { this._slashTick(d, sid, now); continue; } // P442: 로컬 슬래시 명령은 화면으로 빨리 한 번 확인한다. 다시 보내지 않는다(bgOnly·일하는 중 AGY에서도 _screenConfirms보다 먼저 탄다)
         const last = d.triedAt || d.sentAt;
+        const recoverDue = this.inspect && (d.recoveries || 0) < this._retries(d) && now - last > (d.recoveries ? this._retryMs() : this._enterMs());
+        if (!recoverDue && now - last > this.cfg.submitConfirmMs) { this._set(d, 'unconfirmed', d.recoveries ? `no UserPromptSubmit hook (${d.recoverNote || 'tried'})` : 'no UserPromptSubmit hook'); continue; }
+        const v = recoverDue ? (this.view(sid, d) || {}) : null;
+        if (v && v.closed) { this._set(d, 'failed', 'session closed'); continue; }
+        // P240: 뒤 일만 도는 세션과 일하는 중 화면 확인 스티어링(AGY·Codex)은 손쓰기를 탄다. 이미 돌기 시작했거나 질문·입력·시작 중이면 손쓰기를 건너뛴다
+        const canRecover = recoverDue
+          && !(v.lastUserInputAt && now - v.lastUserInputAt < this.cfg.inputQuietMs)
+          && !((v.state === 'working' && !v.bgOnly && !(d.typed && this._screenConfirms(d))) || v.state === 'waiting')
+          && !(['starting', 'trust_wait', 'sleeping'].includes(v.state) && now - d.sentAt < this.cfg.deliveryMaxWaitMs);
+        // P184: Codex·AGY(bgOnly·일하는 중 스티어링)는 보낸 뒤 screenCheckMs마다 화면을 보고 제출을 확인한다(working이 오면 곧바로도 본다). 실제로 손쓰기를 실행할 수 있을 때만 화면 확인을 양보한다
+        if (this._screenConfirms(d) && (!canRecover || !d.screenAt) && now - (d.screenAt || d.sentAt) >= this._screenMs()) { this._checkScreen(d); continue; }
         // P79: 제출 확인이 늦으면 화면을 보고 Enter나 다시 보내기(최대 submitRetries번). P106: 첫 번 보기는 submitEnterMs 뒤(입력 칸에 남은 글에 Enter)
-        if (this.inspect && (d.recoveries || 0) < this._retries(d) && now - last > (d.recoveries ? this._retryMs() : this._enterMs())) {
-          const v = this.view(sid, d) || {};
-          if (v.closed) { this._set(d, 'failed', 'session closed'); continue; }
-          if (v.lastUserInputAt && now - v.lastUserInputAt < this.cfg.inputQuietMs) continue; // 사람이 치는 중이면 기다린다(규칙 4)
-          if ((v.state === 'working' && !v.bgOnly) || v.state === 'waiting') continue; // P240: 뒤 일만 도는 세션은 쉬는 세션처럼 손쓴다. 이미 돌기 시작했거나 질문 중: 확인(hook)을 더 기다린다
-          // P106: 아직 뜨는 중(starting·trust_wait)이면 입력 칸이 생길 때까지 기다린다. 그동안 확인 못 함으로 끝내지 않는다(최대 deliveryMaxWaitMs)
-          if (['starting', 'trust_wait', 'sleeping'].includes(v.state) && now - d.sentAt < this.cfg.deliveryMaxWaitMs) continue;
-          this._recover(d);
-          continue;
-        }
-        if (now - last > this.cfg.submitConfirmMs) this._set(d, 'unconfirmed', d.recoveries ? `no UserPromptSubmit hook (${d.recoverNote || 'tried'})` : 'no UserPromptSubmit hook');
+        if (canRecover) { this._recover(d); continue; }
         continue;
       }
       // P158: 고치는 중이면 보내지 않는다(이 세션의 뒤 전달도 기다린다). 오래 놓지 않으면 저절로 놓는다
@@ -732,7 +735,7 @@ export class DeliveryQueue extends EventEmitter {
     try {
       if (!typed && this.dialogOpen && (await this._dialogHold(d))) return; // P442: 고르기·설정 창이 떠 있다(대기열로 돌아갔다)
       if (this.drafts && aside && !(await this._aside(d))) return; // P128: 쓰다 만 글을 비키지 못했거나 그새 사람이 쳤다(대기열로 돌아갔다)
-      if (!typed && !d.slashKnown) this._markSlash(d); // P442. P445: "!" 셸 명령도
+      if (!d.slashKnown) this._markSlash(d); // P442. P445: "!" 셸 명령도. AGY는 일하는 중 슬래시 명령도 _slashTick으로 확인한다
       d.pasteAt = Date.now(); // P445: 이 시도를 넣기 시작한 때. 기록의 <bash-input> 줄은 send가 끝나기 전에 쓰일 수 있다(실측 약 80ms 앞)
       await this.send(d.sessionId, wireOf(d)); went = true;
       if (d.status === 'sending') { this._clearRefusal(d); this._set(d, 'sent', typed ? 'typed' : null, { sentAt: Date.now() }); }
@@ -918,7 +921,7 @@ export class DeliveryQueue extends EventEmitter {
     const slash = isSlashCommand(d.text), bang = isBangCommand(d.text);
     const v = slash || bang ? this.view(d.sessionId, d) : null;
     const kind = v ? (v.kind || 'claude') : null;
-    d.slash = !!v && (kind === 'claude' || (kind === 'agy' && slash));
+    d.slash = !!v && ((!d.typed && kind === 'claude') || (kind === 'agy' && slash));
     d.bang = d.slash && kind === 'claude' && bang;
   }
   // P445: 일하는 중인 Claude Code에 바로 넣지 않고 판 대기열에서 기다릴 "!" 셸 명령인가(Codex·OmO의 "!"는 이번 범위 밖: 지금 길)
@@ -952,6 +955,12 @@ export class DeliveryQueue extends EventEmitter {
     try {
       const look = await this.inspect(d.sessionId, wireOf(d)).catch(() => null);
       if (d.status !== 'sent') return; // 그사이 확인됐다
+      if (this._screenConfirms(d) && this._screenConfirmed(d, look)) {
+        this._set(d, 'confirmed', 'screen', { confirmedAt: Date.now() });
+        setImmediate(() => this.pump());
+        action = 'confirm';
+        return;
+      }
       box = look ? look.box : 'unknown';
       peek = look && look.peek != null ? look.peek : null;
       // P106: 입력 칸을 아직 못 읽거나(뜨는 중, 다른 화면) 보낸 글이 아닌 것이 보인다(갓 뜬 화면은 붙여 넣은 글을 늦게 그린다). 손쓰기로 세지 않고 다시 본다(submitLooks번까지).

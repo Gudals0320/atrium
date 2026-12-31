@@ -256,11 +256,12 @@ export class ConvoReader {
       const maxRow = db.prepare('SELECT MAX(idx) AS m FROM steps').get();
       const maxIdx = maxRow && maxRow.m != null ? Number(maxRow.m) : -1;
       const prevIdx = e.fresh ? -1 : e.lastIdx ?? -1;
-      // AGY /rewind는 steps 표에서 되돌린 지점 이후 행을 삭제한다(maxIdx 감소): 캐시를 잘라내고 창에 알린다
+      // AGY /rewind는 steps 표에서 되돌린 지점 이후 행을 삭제한다(maxIdx 감소): 캐시를 잘라내고 창에 알린다.
+      // shrunk 시 e.done을 비우므로 이미 readOther로 가공된 이전 메시지에 readOther가 재적용되어 tool_result가 증발하지 않게 처음(0)부터 전체 재읽기한다.
       const shrunk = !e.fresh && maxIdx < prevIdx;
       // 끝의 몇 단계는 쓰는 중에 채워질 수 있어 다시 읽는다
-      const from = e.fresh ? 0 : Math.max(0, (shrunk ? maxIdx : prevIdx) - 3);
-      const keep = e.fresh ? [] : e.msgs.filter((m) => m.seq < from);
+      const from = e.fresh || shrunk ? 0 : Math.max(0, prevIdx - 3);
+      const keep = e.fresh || shrunk ? [] : e.msgs.filter((m) => m.seq < from);
       let lastIdx = shrunk ? maxIdx : prevIdx;
       for (const r of db.prepare('SELECT idx, status, step_payload FROM steps WHERE idx >= ? ORDER BY idx').iterate(from)) {
         lastIdx = Math.max(lastIdx, Number(r.idx));

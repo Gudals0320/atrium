@@ -24,7 +24,13 @@ const fld = (no, val) => (typeof val === 'number' ? Buffer.concat([vint(no * 8),
 const msg = (...parts) => Buffer.concat(parts);
 const head = (s) => msg(fld(1, msg(fld(1, Math.floor((T0 + s * 1000) / 1000)), fld(2, 0))));
 const agyUser = (s, text) => msg(fld(1, 14), fld(5, head(s)), fld(19, msg(fld(2, text))));
-const agyResp = (s, text) => msg(fld(1, 15), fld(5, head(s)), fld(20, msg(fld(1, text))));
+const agyResp = (s, text, calls = []) => msg(fld(1, 15), fld(5, head(s)), fld(20, msg(...(text ? [fld(1, text)] : []), ...calls.map((c) => fld(7, msg(fld(1, c.id), fld(2, c.name), fld(3, JSON.stringify(c.args || {}))))))));
+const agyToolRes = (s, { id, name = 'read_file', text = 'ok' }) => msg(
+  fld(1, 132),
+  fld(4, 3),
+  fld(5, msg(fld(1, msg(fld(1, Math.floor((T0 + s * 1000) / 1000)), fld(2, 0))), fld(4, msg(fld(1, id), fld(2, name), fld(3, '{}'))))),
+  fld(140, msg(fld(2, msg(fld(1, text))))),
+);
 
 const RULE = '─'.repeat(60);
 const AGY_LIST_SAMPLE = [
@@ -363,4 +369,40 @@ test('AGY 쓰다 만 글(draft) 거절, 목록 불일치 시 Enter 없이 Esc로
     assert.equal(ok, true);
     assert.equal(f3.page, null);
   } finally { f3.close(); }
+});
+
+test('AGY 터미널 직접 /rewind 회귀(P1): syncAgy shrunk 시 ReadView 이전 tool_result가 증발하지 않는다', async () => {
+  const f = fakeAgy();
+  try {
+    const ins = f.db.prepare('INSERT OR REPLACE INTO steps (idx, step_type, status, step_payload) VALUES (?, ?, 3, ?)');
+    // 앞쪽 턴(idx 0..2): user + tool_use + tool_result(정상 결과 글 있음)
+    ins.run(0, 14, agyUser(1, '파일 읽어줘'));
+    ins.run(1, 15, agyResp(2, '읽겠습니다', [{ id: 'tc-1', name: 'read_file', args: { Path: 'a.txt' } }]));
+    ins.run(2, 132, agyToolRes(3, { id: 'tc-1', name: 'read_file', text: 'file content ok' }));
+    // 뒤쪽 턴(idx 3..9): shrunk 시 from = maxIdx - 3(idx 3)보다 앞(idx 0..2)이 keep에 남도록 넉넉히 채운다
+    ins.run(3, 15, agyResp(4, '첫 답'));
+    ins.run(4, 14, agyUser(5, '둘째 질문'));
+    ins.run(5, 15, agyResp(6, '둘째 답'));
+    ins.run(6, 14, agyUser(7, '셋째 질문'));
+    ins.run(7, 15, agyResp(8, '셋째 답'));
+    ins.run(8, 14, agyUser(9, '넷째 질문'));
+    ins.run(9, 15, agyResp(10, '넷째 답'));
+    const t1 = new Date(Date.now() + 2000);
+    fs.utimesSync(f.file, t1, t1);
+
+    // 1) ReadView 최초 읽기: readOther가 idx 2 tool_result의 text를 떼고 e.done에 등록한다
+    const r1 = await f.view.read({ session: f.s.sessionId });
+    assert.equal(r1.ok, true);
+    assert.equal(r1.messages.some((m) => m.role === 'tool_result' && m.toolUseId === 'tc-1'), true);
+
+    // 2) 터미널에서 직접 /rewind 실행(invalidateAgy 없이 idx 7..9 삭제 → maxIdx = 6 < prevIdx = 9)
+    f.db.exec('DELETE FROM steps WHERE idx >= 7');
+    const t2 = new Date(Date.now() + 5000);
+    fs.utimesSync(f.file, t2, t2);
+
+    const r2 = await f.view.read({ session: f.s.sessionId });
+    assert.equal(r2.ok, true);
+    assert.equal(r2.messages.some((m) => m.role === 'tool_result' && m.toolUseId === 'tc-1'), true, '되돌리기 이전의 정상 tool_result가 증발하면 안 된다');
+    assert.equal(r2.messages.some((m) => m.text === '넷째 질문'), false);
+  } finally { f.close(); }
 });

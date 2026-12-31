@@ -18,7 +18,7 @@ import { DeliveryQueue } from '../src/delivery.mjs';
 import { Branch } from '../src/branch.mjs';
 import { Lander } from '../src/land.mjs';
 import { landGit } from '../src/land-git.mjs';
-import { childWtPlan, makeChildWorktree, undoChildWorktree, occupiedWorktrees } from '../src/child-worktree.mjs';
+import { childWtPlan, makeChildWorktree, undoChildWorktree, occupiedWorktrees, withRepoLock } from '../src/child-worktree.mjs';
 import { slotName, isSlotName, slotWtBase, slotWtPath, isSlotWorktree } from '../src/worktree-names.mjs';
 import { ensureAtriumDir, checkDocs, RUNTIME_DIRS } from '../src/doc-check.mjs';
 import { kindOf, listFiles } from '../src/know-sources.mjs';
@@ -405,5 +405,84 @@ test('일반 슬롯 워커 child-kill 즉시 주차·worktree.discard 슬롯 보
     assert.equal(G(slot1, 'rev-parse', '--abbrev-ref', 'HEAD'), 'HEAD');
     assert.ok(fs.existsSync(path.join(dir, '.atrium', 'progress', 'w2-note.md')), '진행 메모가 주 체크아웃으로 백업된다');
     assert.equal(fs.existsSync(path.join(slot1, '.atrium', 'progress', 'w2-note.md')), false, '슬롯 안 진행 메모는 비워 다음 워커 누출을 막는다');
+  } finally { await stop(); }
+});
+
+test('슬롯 주차↔할당 잠금 직렬화(P1): withRepoLock 공유로 clean·removeDirect·child-kill 주차가 동시 makeChildWorktree와 겹치지 않는다', async () => {
+  const { b, dir, add, stop } = await board();
+  try {
+    const lead = add('lead', { kind: 'agy' });
+
+    // 1) Lander.clean 슬롯 주차가 withRepoLock을 공유해 잠금 보유 중에는 주차가 시작되지 않고 해제 뒤 실행된다
+    const r1 = await b.branch.spawnChild(lead, { name: 'lock-w1', kind: 'agy', worktree: 'lock-a', wait: false });
+    const slot1 = r1.worktreePath;
+    const s1 = [...b.sessions.values()].find((x) => x.name === 'lock-w1');
+    b.closeSession(s1);
+    fs.mkdirSync(path.join(slot1, '.atrium', 'progress'), { recursive: true });
+    fs.writeFileSync(path.join(slot1, '.atrium', 'progress', 'old-memo.md'), '# old\n');
+
+    const order1 = [];
+    let releaseHold1;
+    const hold1 = withRepoLock(dir, async () => {
+      order1.push('hold:start');
+      await new Promise((res) => { releaseHold1 = res; });
+      order1.push('hold:end');
+    });
+    const cleanP = b.branch.lander.clean({ root: dir, worktree: slot1, branch: r1.worktreeBranch, target: 'dev', holder: dir }).then((res) => {
+      order1.push('clean:done');
+      return res;
+    });
+    await sleep(40);
+    assert.deepEqual(order1, ['hold:start'], 'withRepoLock 보유 중에는 Lander.clean 슬롯 주차가 먼저 끝나지 않는다');
+    assert.equal(G(slot1, 'rev-parse', '--abbrev-ref', 'HEAD'), r1.worktreeBranch, '잠금 해제 전에는 슬롯이 detached 되지 않는다');
+    releaseHold1();
+    const [, cleanRes] = await Promise.all([hold1, cleanP]);
+    assert.equal(cleanRes.ok, true);
+    assert.equal(cleanRes.parked, true);
+    assert.deepEqual(order1, ['hold:start', 'hold:end', 'clean:done']);
+
+    // 2) WorktreeSessions.removeDirect 슬롯 주차도 withRepoLock을 공유해 동시 makeChildWorktree와 직렬화된다
+    const r2 = await b.branch.spawnChild(lead, { name: 'lock-w2', kind: 'agy', worktree: 'lock-b', wait: false });
+    assert.ok(same(r2.worktreePath, slot1));
+    b.closeSession([...b.sessions.values()].find((x) => x.name === 'lock-w2'));
+    const ws = new WorktreeSessions(b);
+    const order2 = [];
+    let releaseHold2;
+    const hold2 = withRepoLock(dir, async () => {
+      order2.push('hold:start');
+      await new Promise((res) => { releaseHold2 = res; });
+      order2.push('hold:end');
+    });
+    const rmP = ws.removeDirect({ root: dir, path: slot1, branch: r2.worktreeBranch, target: 'dev', keepBranch: false, force: false }).then((res) => {
+      order2.push('removeDirect:done');
+      return res;
+    });
+    await sleep(40);
+    assert.deepEqual(order2, ['hold:start'], 'withRepoLock 보유 중에는 removeDirect 슬롯 주차가 대기한다');
+    assert.equal(G(slot1, 'rev-parse', '--abbrev-ref', 'HEAD'), r2.worktreeBranch);
+    releaseHold2();
+    const [, rmRes] = await Promise.all([hold2, rmP]);
+    assert.equal(rmRes.removed, true);
+    assert.equal(rmRes.parked, true);
+    assert.deepEqual(order2, ['hold:start', 'hold:end', 'removeDirect:done']);
+
+    // 3) child-kill 즉시 주차와 동시 makeChildWorktree 경합: 주차 완료 뒤 신규 워커가 안전하게 같은 슬롯을 받고 파일·메모가 지워지지 않는다
+    const r3 = await b.branch.spawnChild(lead, { name: 'lock-w3', kind: 'agy', worktree: 'lock-c', wait: false });
+    assert.ok(same(r3.worktreePath, slot1));
+    fs.mkdirSync(path.join(slot1, '.atrium', 'progress'), { recursive: true });
+    fs.writeFileSync(path.join(slot1, '.atrium', 'progress', 'w3-memo.md'), '# w3\n');
+    const probe = await gitProbe(dir);
+    const [killed, nextWt] = await Promise.all([
+      b.branch.killChild(lead, { name: 'lock-w3' }),
+      makeChildWorktree({ cwd: dir, name: 'lock-next', probe, occupied: () => occupiedWorktrees(b) }),
+    ]);
+    try {
+      assert.equal(killed.killed[0].closed, true);
+      assert.equal(G(nextWt.dir, 'rev-parse', '--abbrev-ref', 'HEAD'), 'worktree-lock-next');
+      // 신규 워커 할당 뒤에도 이전 워커의 비동기 주차가 신규 파일을 지우지 않는다
+      fs.writeFileSync(path.join(nextWt.dir, 'new-worker.txt'), 'fresh\n');
+      await sleep(30);
+      assert.ok(fs.existsSync(path.join(nextWt.dir, 'new-worker.txt')));
+    } finally { nextWt.release(); }
   } finally { await stop(); }
 });

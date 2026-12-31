@@ -27,7 +27,7 @@ import { TEXTS } from './texts/land.mjs';
 import { isKeep } from './keep-worker.mjs'; // lean-workers: --keep 워커는 착지 뒤에도 닫지 않는다
 import { Bundles } from './bundle.mjs'; // 모더레이터의 묶음 브랜치: 대상 풀기와 끝낼 수 있나
 import { isSlotWorktree } from './worktree-names.mjs'; // 고정 슬롯 워크트리 판별
-import { boardWtRoot } from './child-worktree.mjs';
+import { boardWtRoot, withRepoLock, isSlotBusy } from './child-worktree.mjs';
 const t = makeT(TEXTS, 'land');
 
 function apiError(code, message, extra = {}) { return Object.assign(new Error(message), { code }, extra); }
@@ -494,114 +494,118 @@ export class Lander {
     if (!target || (await branchExists(root, target)) !== false) return target;
     return (await this.baseTarget(root, null, this.config(root))) || target;
   }
-  async clean(job) {
+  async clean(job, { locked = false } = {}) {
     const { root, worktree, branch } = job;
     const keep = !!(job.keepBranch || job.force);
     if (!root || !worktree || (!branch && !keep) || (!job.target && !job.force)) return { ok: false, why: 'no_job' };
-    if (!job.force && branch && (await this.bundles.usersOf(branch, root)).length) return { ok: false, why: 'bundle_open', worktree: false, branch: false }; // 살아 있는 워커가 아직 이 묶음 브랜치에 착지하려 한다
-    const target = job.force ? job.target : await this.liveTarget(root, job.target);
-    if (!job.force && branch && target === branch && this.bundles.isBundle(branch)) return { ok: false, why: 'not_merged', worktree: false, branch: false }; // 제 브랜치와 견주면 늘 들어 있다(묶음 브랜치의 워크트리를 묶음 브랜치로 판정하지 않는다)
-    const list = await worktreeList(root).catch(() => null);
-    const row = list ? list.find((w) => slash(w.path).toLowerCase() === slash(worktree).toLowerCase()) : null;
-    if (list && list.length && slash(list[0].path).toLowerCase() === slash(worktree).toLowerCase()) return { ok: false, why: 'main_checkout' }; // 주 체크아웃은 지우지 않는다
-    let removed = !row, parked = false, leftover = null, copies = 0, ignored = null;
     const slot = isSlotWorktree(worktree, root, job.wtRoot != null ? job.wtRoot : boardWtRoot(this.b));
-    if (row) {
-      // 깨끗한지: 판 런타임(.atrium/ 아래 추적 안 한 것)은 빼고 본다. 런타임만 남았으면 진행 메모를 주 체크아웃으로 옮겨 두고 --force로 지운다
-      const skip = typeof job.skipUntracked === 'function' ? job.skipUntracked : null;
-      const st = await gitRun(worktree, STATUS_ARGS, 60_000, true);
-      const entries = st.ok ? parseStatusZ(st.out) : null;
-      let runtime = !!job.force;
-      const dirty = entries ? entries.filter((e) => {
-        if (isBoardRuntime(e, worktree)) { runtime = true; return false; }
-        if (skip && e.xy === '??' && skip(e.path)) { copies++; return false; }
-        return true;
-      }) : null;
-      if (!job.force && (!entries || dirty.length)) return { ok: false, why: 'dirty', worktree: false, branch: false };
-      if (copies > 0) runtime = true;
-      if (!job.force) {
-        // 감사 B04: 목록의 경로만 맞추지 않는다. 지금 그 워크트리의 브랜치가 계획과 같고(브랜치 없는 계획이면 떼어 둔 HEAD) HEAD 커밋이 대상에 들었는가
-        if (branch ? row.branch !== branch : !!row.branch) return { ok: false, why: 'head_moved', worktree: false, branch: false, now: row.branch || row.head || null };
-        const head = row.head || (await revOf(worktree, 'HEAD').catch(() => null));
-        const tip = branch ? await revOf(root, 'refs/heads/' + branch).catch(() => null) : head;
-        if (!head || !tip) return { ok: false, why: 'not_merged', worktree: false, branch: false };
-        if (head !== tip) return { ok: false, why: 'head_moved', worktree: false, branch: false, now: head };
-        if ((await isAncestor(root, tip, 'refs/heads/' + target)) !== true) return { ok: false, why: 'not_merged', worktree: false, branch: false };
-      }
-      const memo = keepMemos(worktree, root);
-      if (!memo.ok && !job.force) return { ok: false, why: 'memo_failed', worktree: false, branch: false, failed: memo.failed.slice(0, 5) };
-      if (memo.copied.length) this.log('land cleanup kept progress memos ' + JSON.stringify(memo.copied) + ' from ' + worktree);
-      const ig = slot ? { ok: true } : await keepIgnored(worktree, root, { skip, ...this.ignoredMax }); // 슬롯 파킹은 git clean -fd(-x 없음)로 .gitignore 파일을 지우지 않으므로 백업을 건너뛴다
-      if (!ig.ok) {
-        const { ok: _, ...info } = ig; // eslint-disable-line no-unused-vars
-        this.log('land cleanup could not keep ignored files of ' + worktree + ' ' + JSON.stringify(info) + (job.dropIgnored ? ': removing them (chosen by a person)' : ': worktree left'));
-        if (!job.dropIgnored) return { ok: false, why: 'ignored_failed', worktree: false, branch: false, ignored: info };
-      } else if (ig.dir) { ignored = { dir: ig.dir, files: ig.files, bytes: ig.bytes }; this.log('land cleanup kept ' + ig.files + ' ignored file(s) of ' + worktree + ' in ' + ig.dir); }
-      if (slot) {
-        // 고정 슬롯 워크트리(.atrium/worktrees/wt-<n> 또는 <worktreeRoot>/<리포 ID>/wt-<n>):
-        // 폴더를 git worktree remove로 지우지 않고 detached HEAD + git clean -fd로 작업 트리만 비워 다음 비-Claude 워커가 신뢰 질문 없이 재사용하게 둔다.
-        // git clean -fd는 -x를 쓰지 않으므로 .gitignore 대상(node_modules junction 등)은 건드리지 않는다.
-        const baseRef = target ? 'refs/heads/' + target : 'HEAD';
-        let first = null, last = null;
-        for (let i = 0; i < CLEAN_TRIES && !parked; i++) {
-          if (i) await sleep(this.cleanDelayMs);
-          const r = await gitRun(worktree, ['checkout', '--detach', ...((job.force || runtime) ? ['--force'] : []), baseRef]);
-          parked = r.ok; last = r.err; if (!r.ok && first == null) first = r.err;
+    const run = async () => {
+      if (slot && isSlotBusy(this.b, worktree)) return { ok: false, why: 'slot_claimed', worktree: false, branch: false };
+      if (!job.force && branch && (await this.bundles.usersOf(branch, root)).length) return { ok: false, why: 'bundle_open', worktree: false, branch: false }; // 살아 있는 워커가 아직 이 묶음 브랜치에 착지하려 한다
+      const target = job.force ? job.target : await this.liveTarget(root, job.target);
+      if (!job.force && branch && target === branch && this.bundles.isBundle(branch)) return { ok: false, why: 'not_merged', worktree: false, branch: false }; // 제 브랜치와 견주면 늘 들어 있다(묶음 브랜치의 워크트리를 묶음 브랜치로 판정하지 않는다)
+      const list = await worktreeList(root).catch(() => null);
+      const row = list ? list.find((w) => slash(w.path).toLowerCase() === slash(worktree).toLowerCase()) : null;
+      if (list && list.length && slash(list[0].path).toLowerCase() === slash(worktree).toLowerCase()) return { ok: false, why: 'main_checkout' }; // 주 체크아웃은 지우지 않는다
+      let removed = !row, parked = false, leftover = null, copies = 0, ignored = null;
+      if (row) {
+        // 깨끗한지: 판 런타임(.atrium/ 아래 추적 안 한 것)은 빼고 본다. 런타임만 남았으면 진행 메모를 주 체크아웃으로 옮겨 두고 --force로 지운다
+        const skip = typeof job.skipUntracked === 'function' ? job.skipUntracked : null;
+        const st = await gitRun(worktree, STATUS_ARGS, 60_000, true);
+        const entries = st.ok ? parseStatusZ(st.out) : null;
+        let runtime = !!job.force;
+        const dirty = entries ? entries.filter((e) => {
+          if (isBoardRuntime(e, worktree)) { runtime = true; return false; }
+          if (skip && e.xy === '??' && skip(e.path)) { copies++; return false; }
+          return true;
+        }) : null;
+        if (!job.force && (!entries || dirty.length)) return { ok: false, why: 'dirty', worktree: false, branch: false };
+        if (copies > 0) runtime = true;
+        if (!job.force) {
+          // 감사 B04: 목록의 경로만 맞추지 않는다. 지금 그 워크트리의 브랜치가 계획과 같고(브랜치 없는 계획이면 떼어 둔 HEAD) HEAD 커밋이 대상에 들었는가
+          if (branch ? row.branch !== branch : !!row.branch) return { ok: false, why: 'head_moved', worktree: false, branch: false, now: row.branch || row.head || null };
+          const head = row.head || (await revOf(worktree, 'HEAD').catch(() => null));
+          const tip = branch ? await revOf(root, 'refs/heads/' + branch).catch(() => null) : head;
+          if (!head || !tip) return { ok: false, why: 'not_merged', worktree: false, branch: false };
+          if (head !== tip) return { ok: false, why: 'head_moved', worktree: false, branch: false, now: head };
+          if ((await isAncestor(root, tip, 'refs/heads/' + target)) !== true) return { ok: false, why: 'not_merged', worktree: false, branch: false };
         }
-        if (!parked) return { ok: false, why: 'detach_failed', error: String(first || last || '').slice(0, 300), worktree: false, branch: false, ...(ignored ? { ignored } : {}) };
-        let cleaned = false, clErr = '';
-        for (let i = 0; i < CLEAN_TRIES && !cleaned; i++) {
-          if (i) await sleep(this.cleanDelayMs);
-          const cl = await gitRun(worktree, ['clean', '-fd']);
-          cleaned = cl.ok; if (!cl.ok) clErr = cl.err;
-        }
-        if (!cleaned) return { ok: false, why: 'clean_failed', error: String(clErr || '').slice(0, 300), worktree: false, branch: false, ...(ignored ? { ignored } : {}) };
-        // 주 체크아웃으로 옮긴 진행 메모 사본을 슬롯에서 비워 다음 워커에 남지 않게 한다
-        if (memo.ok) {
-          const pdir = path.join(worktree, '.atrium', 'progress');
-          try { for (const f of fs.readdirSync(pdir)) if (f.endsWith('.md')) try { fs.unlinkSync(path.join(pdir, f)); } catch {} } catch {}
-        }
-        removed = true;
-      } else {
-        dropLinks(worktree); // 링크(주 체크아웃 node_modules junction 등)를 먼저 링크만 지운다: git이 못 지워 폴더가 남았다(wt-leftovers.mjs)
-        let first = null, last = null, half = false;
-        for (let i = 0; i < CLEAN_TRIES && !removed; i++) {
-          if (i) await sleep(this.cleanDelayMs);
-          const r = await gitRun(root, ['worktree', 'remove', ...(runtime ? ['--force'] : []), worktree]);
-          removed = r.ok; last = r.err; if (!r.ok && first == null) first = r.err;
-          // git은 작업 트리를 지우다 잠긴 파일에서 멈춰도 관리 폴더는 지운다: 다시 해 보면 "is not a working tree"뿐이다(2026-12-12 map-links)
-          if (!removed) { const now = await worktreeList(root).catch(() => null); if (now && halfRemoved(worktree, now.some((w) => slash(w.path).toLowerCase() === slash(worktree).toLowerCase()))) { half = true; break; } }
-        }
-        if (!removed && !half) return { ok: false, why: 'remove_failed', error: String(first || last || '').slice(0, 300), worktree: false, branch: false, ...(ignored ? { ignored } : {}) };
-        if (half) {
-          // git이 시작한 지우기를 판이 마친다(링크 안으로는 들어가지 않는다). 잠긴 것은 남겨 두고 나중에 다시 지운다. 프로세스는 끄지 않는다
-          const fin = finishRemove(worktree);
-          const err = String(first || '').slice(0, 200);
-          if (fin.gone) { removed = true; markGoneWorktree(this.store(), worktree); this.log('land cleanup finished a half-removed worktree ' + worktree + ' (' + err + ')'); }
-          else {
-            leftover = fin.left.map((x) => x.path);
-            markGoneWorktree(this.store(), worktree, { left: true, root: slash(root), parent: job.parent || null, name: job.name || null, tries: 1, files: fin.left, error: err, inv: leftoverInventory(worktree, undefined, ig.seen) }); // inv: 다시 치우기가 지울 수 있는 것(B03)
-            this.log('land cleanup leftover (locked) ' + worktree + ' ' + JSON.stringify(fin.left) + ' (' + err + ')');
-            this.scheduleLeftovers();
+        const memo = keepMemos(worktree, root);
+        if (!memo.ok && !job.force) return { ok: false, why: 'memo_failed', worktree: false, branch: false, failed: memo.failed.slice(0, 5) };
+        if (memo.copied.length) this.log('land cleanup kept progress memos ' + JSON.stringify(memo.copied) + ' from ' + worktree);
+        const ig = slot ? { ok: true } : await keepIgnored(worktree, root, { skip, ...this.ignoredMax }); // 슬롯 파킹은 git clean -fd(-x 없음)로 .gitignore 파일을 지우지 않으므로 백업을 건너뛴다
+        if (!ig.ok) {
+          const { ok: _, ...info } = ig; // eslint-disable-line no-unused-vars
+          this.log('land cleanup could not keep ignored files of ' + worktree + ' ' + JSON.stringify(info) + (job.dropIgnored ? ': removing them (chosen by a person)' : ': worktree left'));
+          if (!job.dropIgnored) return { ok: false, why: 'ignored_failed', worktree: false, branch: false, ignored: info };
+        } else if (ig.dir) { ignored = { dir: ig.dir, files: ig.files, bytes: ig.bytes }; this.log('land cleanup kept ' + ig.files + ' ignored file(s) of ' + worktree + ' in ' + ig.dir); }
+        if (slot) {
+          // 고정 슬롯 워크트리(.atrium/worktrees/wt-<n> 또는 <worktreeRoot>/<리포 ID>/wt-<n>):
+          // 폴더를 git worktree remove로 지우지 않고 detached HEAD + git clean -fd로 작업 트리만 비워 다음 비-Claude 워커가 신뢰 질문 없이 재사용하게 둔다.
+          // git clean -fd는 -x를 쓰지 않으므로 .gitignore 대상(node_modules junction 등)은 건드리지 않는다.
+          const baseRef = target ? 'refs/heads/' + target : 'HEAD';
+          let first = null, last = null;
+          for (let i = 0; i < CLEAN_TRIES && !parked; i++) {
+            if (i) await sleep(this.cleanDelayMs);
+            const r = await gitRun(worktree, ['checkout', '--detach', ...((job.force || runtime) ? ['--force'] : []), baseRef]);
+            parked = r.ok; last = r.err; if (!r.ok && first == null) first = r.err;
           }
-          try { closeGoneWorkspaces(this.b); } catch (e) { this.log('close gone workspaces ' + e.message); }
+          if (!parked) return { ok: false, why: 'detach_failed', error: String(first || last || '').slice(0, 300), worktree: false, branch: false, ...(ignored ? { ignored } : {}) };
+          let cleaned = false, clErr = '';
+          for (let i = 0; i < CLEAN_TRIES && !cleaned; i++) {
+            if (i) await sleep(this.cleanDelayMs);
+            const cl = await gitRun(worktree, ['clean', '-fd']);
+            cleaned = cl.ok; if (!cl.ok) clErr = cl.err;
+          }
+          if (!cleaned) return { ok: false, why: 'clean_failed', error: String(clErr || '').slice(0, 300), worktree: false, branch: false, ...(ignored ? { ignored } : {}) };
+          // 주 체크아웃으로 옮긴 진행 메모 사본을 슬롯에서 비워 다음 워커에 남지 않게 한다
+          if (memo.ok) {
+            const pdir = path.join(worktree, '.atrium', 'progress');
+            try { for (const f of fs.readdirSync(pdir)) if (f.endsWith('.md')) try { fs.unlinkSync(path.join(pdir, f)); } catch {} } catch {}
+          }
+          removed = true;
         } else {
-          const lo = removeLeftover(worktree);
-          markGoneWorktree(this.store(), worktree); // 남은 것이 있어도 리포 스스로 찾기가 이 자리를 다시 열지 않게
-          if (!lo.gone) { leftover = lo.left; this.log('land cleanup leftover ' + worktree + ' ' + JSON.stringify(lo.left)); }
+          dropLinks(worktree); // 링크(주 체크아웃 node_modules junction 등)를 먼저 링크만 지운다: git이 못 지워 폴더가 남았다(wt-leftovers.mjs)
+          let first = null, last = null, half = false;
+          for (let i = 0; i < CLEAN_TRIES && !removed; i++) {
+            if (i) await sleep(this.cleanDelayMs);
+            const r = await gitRun(root, ['worktree', 'remove', ...(runtime ? ['--force'] : []), worktree]);
+            removed = r.ok; last = r.err; if (!r.ok && first == null) first = r.err;
+            // git은 작업 트리를 지우다 잠긴 파일에서 멈춰도 관리 폴더는 지운다: 다시 해 보면 "is not a working tree"뿐이다(2026-12-12 map-links)
+            if (!removed) { const now = await worktreeList(root).catch(() => null); if (now && halfRemoved(worktree, now.some((w) => slash(w.path).toLowerCase() === slash(worktree).toLowerCase()))) { half = true; break; } }
+          }
+          if (!removed && !half) return { ok: false, why: 'remove_failed', error: String(first || last || '').slice(0, 300), worktree: false, branch: false, ...(ignored ? { ignored } : {}) };
+          if (half) {
+            // git이 시작한 지우기를 판이 마친다(링크 안으로는 들어가지 않는다). 잠긴 것은 남겨 두고 나중에 다시 지운다. 프로세스는 끄지 않는다
+            const fin = finishRemove(worktree);
+            const err = String(first || '').slice(0, 200);
+            if (fin.gone) { removed = true; markGoneWorktree(this.store(), worktree); this.log('land cleanup finished a half-removed worktree ' + worktree + ' (' + err + ')'); }
+            else {
+              leftover = fin.left.map((x) => x.path);
+              markGoneWorktree(this.store(), worktree, { left: true, root: slash(root), parent: job.parent || null, name: job.name || null, tries: 1, files: fin.left, error: err, inv: leftoverInventory(worktree, undefined, ig.seen) }); // inv: 다시 치우기가 지울 수 있는 것(B03)
+              this.log('land cleanup leftover (locked) ' + worktree + ' ' + JSON.stringify(fin.left) + ' (' + err + ')');
+              this.scheduleLeftovers();
+            }
+            try { closeGoneWorkspaces(this.b); } catch (e) { this.log('close gone workspaces ' + e.message); }
+          } else {
+            const lo = removeLeftover(worktree);
+            markGoneWorktree(this.store(), worktree); // 남은 것이 있어도 리포 스스로 찾기가 이 자리를 다시 열지 않게
+            if (!lo.gone) { leftover = lo.left; this.log('land cleanup leftover ' + worktree + ' ' + JSON.stringify(lo.left)); }
+          }
+          if (half) leftover = leftover || [];
         }
-        if (half) leftover = leftover || [];
       }
-    }
-    const lo = { ...(leftover && leftover.length ? { leftover } : {}), ...(copies ? { copies } : {}), ...(ignored ? { ignored } : {}), ...(parked ? { slot: true, parked: true } : {}) };
-    if (keep) return { ok: true, worktree: removed, branch: branch ? 'kept' : null, ...lo }; // 주인 없는 워크트리 치우기: 브랜치는 남긴다
-    const tip = await revOf(root, 'refs/heads/' + branch).catch(() => null);
-    if (!tip) return { ok: true, worktree: removed, branch: 'gone', ...lo };
-    if ((await isAncestor(root, tip, 'refs/heads/' + target)) !== true) return { ok: false, why: 'not_merged', worktree: removed, branch: false };
-    // branch -d는 upstream이 있으면 거기에 합쳐졌는지를 본다. claude -w가 만든 브랜치는 upstream이 origin/main이라 대상(dev)에 들어갔어도 거절했다
-    // (branch_kept, 2026-12-10 실제 판). 바로 위에서 끝 커밋이 대상의 조상임을 확인했으니 -D로 지운다(다른 체크아웃이 쥔 브랜치는 git이 여전히 거절한다)
-    const b = await gitRun(job.holder || root, ['branch', '-D', branch]);
-    return { ok: b.ok, worktree: removed, branch: b.ok, ...lo, ...(b.ok ? {} : { why: 'branch_kept', error: b.err.slice(0, 300) }) };
+      const lo = { ...(leftover && leftover.length ? { leftover } : {}), ...(copies ? { copies } : {}), ...(ignored ? { ignored } : {}), ...(parked ? { slot: true, parked: true } : {}) };
+      if (keep) return { ok: true, worktree: removed, branch: branch ? 'kept' : null, ...lo }; // 주인 없는 워크트리 치우기: 브랜치는 남긴다
+      const tip = await revOf(root, 'refs/heads/' + branch).catch(() => null);
+      if (!tip) return { ok: true, worktree: removed, branch: 'gone', ...lo };
+      if ((await isAncestor(root, tip, 'refs/heads/' + target)) !== true) return { ok: false, why: 'not_merged', worktree: removed, branch: false };
+      // branch -d는 upstream이 있으면 거기에 합쳐졌는지를 본다. claude -w가 만든 브랜치는 upstream이 origin/main이라 대상(dev)에 들어갔어도 거절했다
+      // (branch_kept, 2026-12-10 실제 판). 바로 위에서 끝 커밋이 대상의 조상임을 확인했으니 -D로 지운다(다른 체크아웃이 쥔 브랜치는 git이 여전히 거절한다)
+      const b = await gitRun(job.holder || root, ['branch', '-D', branch]);
+      return { ok: b.ok, worktree: removed, branch: b.ok, ...lo, ...(b.ok ? {} : { why: 'branch_kept', error: b.err.slice(0, 300) }) };
+    };
+    return slot && !locked ? withRepoLock(root, run) : run();
   }
 
   // ---------- 다 못 지운 워크트리 자리 다시 치우기 ----------
