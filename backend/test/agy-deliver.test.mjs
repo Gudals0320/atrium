@@ -63,7 +63,7 @@ async function board({ machine = null, noRecord = false } = {}) {
     adapter: { connected: true, readScreen: async () => { x.reads++; const v = x.scr; x.onRead(); return v; }, prompt: async (_, text) => { x.sent.push(text); x.scr = screen({ said: ['> ' + text], spin: true }); x.onSend(text); } } };
   for (const k of ['deliveryView', 'agyFileOf', 'agyTurnOver', 'agyBusyNow', 'sendPrompt', 'modelFileOf']) b[k] = Backend.prototype[k].bind(b);
   const sl = b.sleeper = new Sleeper(b, { timers: false }); sl.bgView = () => null;
-  const q = b.queue = new DeliveryQueue({ store, cfg: b.cfg, view: b.deliveryView, send: b.sendPrompt, inspect: async (_, text) => (s._agySent && agySaid({ ...s._agySent, text }) ? { box: 'empty', seen: true, noResend: true } : { ...promptOnScreen(x.scr, text, 'agy'), noResend: true }), dialogOpen: async () => b.agyBusyNow(s) });
+  const q = b.queue = new DeliveryQueue({ store, cfg: b.cfg, view: b.deliveryView, send: b.sendPrompt, inspect: async (_, text) => { const r = promptOnScreen(x.scr, text, 'agy'); return !r.seen && (r.box === 'empty' || r.box === 'other') && s._agySent && agySaid({ ...s._agySent, text }) ? { ...r, seen: true, noResend: true } : { ...r, noResend: true }; }, dialogOpen: async () => b.agyBusyNow(s) });
   // 대기열 주기(500ms)를 기다리지 않게 손으로 돌린다
   const pump = async (n = 12) => { for (let i = 0; i < n; i++) { q.pump(); await tick(5); } };
   const stale = () => { sl.agyLook.delete('g1'); };
@@ -119,4 +119,15 @@ test('전달: 첫머리가 화면 밖으로 밀린 긴 글도 대화 기록의 �
 
 test('전달: 기다리는 글이 없으면 화면도 기록도 읽지 않는다', async () => {
   const x = await board(); x.rest(); for (let i = 0; i < 5; i++) { assert.equal(x.b.deliveryView('g1').bgOnly, false); await tick(2); } assert.equal(x.reads, 0); x.done();
+});
+
+test('전달: 앞선 같은 글의 _agySent 기록이 남아 있어도 입력 칸에 쓰던 글(other)이 있으면 box를 빈 칸으로 덮지 않는다', async () => {
+  const x = await board();
+  x.s._agySent = { at: Date.now() - 1000, file: x.h.file, after: -1 };
+  x.h.step(14, 3, null, Buffer.from('repeat steer'));
+  x.scr = screen({ box: '> half typed', spin: true });
+  const look = await x.q.inspect('g1', 'repeat steer');
+  assert.equal(look.box, 'other');
+  assert.equal(look.seen, true);
+  x.done();
 });

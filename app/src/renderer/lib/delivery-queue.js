@@ -1,5 +1,6 @@
 // P172: 전달 대기열 보이기(명령줄 위 칩, 휴대폰 세션 화면). 같은 받는 세션의 대기 글은 한 상자로 묶고 보낼 차례(seq)대로 늘어놓는다.
 // 묶음이 없는 전달(바로 들어간 것, 끝난 것)은 전처럼 칩 하나씩. 순서 바꾸기(moveOrder)와 바로 보내기 단추의 켜짐·까닭(steerOf)도 여기서 정한다
+import { steerBlock } from './steer.js';
 
 export const FINAL = new Set(['confirmed', 'unconfirmed', 'failed', 'cancelled']);
 export const ord = (d) => d.seq ?? d.createdAt ?? 0;
@@ -66,14 +67,13 @@ export function moveOrder(items, id, dir) {
 }
 
 // 바로 보내기 단추. 받는 세션 상태와 종류로 → { ok, key }(key: 풀이 사전 열쇠 deliveryQueue.now_<key>).
-//   steer: 일하는 판의 Claude Code(hook 있음) → 입력 칸에 넣어 대기 메시지(스티어링)로. P271: 일하는 Codex → 입력 칸에 넣고 Enter(지금 턴에 끼워 넣는다).
-//   일하는 다른 종류(opencode 등, hook 없는 Claude Code)는 입력을 받지 못해 끈다(kindBusy).
+//   steer: 일하는 판의 Claude Code(hook 있음)·Codex(P271)·OmO(P383)·AGY → steerBlock으로 판정.
+//   일하는 다른 종류(opencode 등, hook 없는 Claude Code, 자체 오케스트레이션)는 입력을 받지 못해 끈다(kindBusy).
 //   wake: 잠든 세션은 깨운 뒤 맨 먼저. afterBlock: 질문·시작 화면 중이면 그것이 끝나면 맨 먼저. now: 쉬는 중이면 곧바로
 export function steerOf(s) {
   if (!s) return { ok: false, key: 'gone' };
   if (s.state === 'working') {
-    const kind = s.kind || 'claude';
-    return (kind === 'claude' && s.hooked !== false) || kind === 'codex' ? { ok: true, key: 'steer' } : { ok: false, key: 'kindBusy' };
+    return !steerBlock(s) ? { ok: true, key: 'steer' } : { ok: false, key: 'kindBusy' };
   }
   if (s.state === 'sleeping') return { ok: true, key: 'wake' };
   if (s.state === 'waiting' || s.state === 'trust_wait' || s.state === 'starting') return { ok: true, key: 'afterBlock' };

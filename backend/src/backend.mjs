@@ -479,7 +479,7 @@ export class Backend {
         if (!s || !s.paneId || (k !== 'claude' && k !== 'codex' && k !== 'dsh' && k !== 'hermes' && k !== 'omo' && k !== 'agy')) return null; // P398: agy(작업만 도는 AGY에 넣은 글은 화면으로 확인한다. 다시 보내지 않는다) // P298: hermes도 화면의 입력 칸. P383: omo(스티어링 전에 입력 칸이 비었는지 본다)
         const scr = await this.adapter.readScreen(s.paneId, { source: 'visible' });
         const r = promptOnScreen(scr, text, k);
-        if (k === 'agy' && !r.seen && s._agySent && agySaid({ ...s._agySent, text })) return { box: 'empty', seen: true, noResend: true }; // 첫머리가 화면 밖으로 밀린 긴 글: 대화 기록에 들어갔으면 들어간 것이다
+        if (k === 'agy' && !r.seen && (r.box === 'empty' || r.box === 'other') && s._agySent && agySaid({ ...s._agySent, text })) return { ...r, seen: true, noResend: true }; // 첫머리가 화면 밖으로 밀린 긴 글: 대화 기록에 들어갔으면 seen만 참(r.box는 보존해 쓰던 글 'other'를 덮지 않는다)
         if (k === 'claude' && r.box === 'unknown') r.dialog = claudeDialog(scr); // P442: 입력 칸 대신 고르기·설정 창(잰 표지 이름 | null)
         if (k === 'agy' && r.box === 'unknown') r.dialog = agyDialogOf(scr); // AGY 로컬 슬래시 명령(/model·/tasks 등)이 연 선택 창 표지
         if (k === 'claude' && r.box === 'unknown') { const bb = claudeBashBox(scr); if (bb.found) r.bash = bb.text; } // P445: 셸 모드 입력 칸("!" 뒤 글)

@@ -10,12 +10,14 @@ import en from '../src/renderer/locales/en.js';
 
 const S = (name, f = {}) => ({ sessionId: 'id-' + name, name, state: 'working', kind: 'claude', hooked: true, ...f });
 
-test('P248 steerBlock: 판이 띄운 Claude Code와 Codex(P271)만 스티어링한다(상태와 상관없이 종류로)', () => {
+test('P248 steerBlock: 판이 띄운 Claude Code·Codex·OmO·AGY만 스티어링한다(상태와 상관없이 종류로)', () => {
   assert.equal(steerBlock(S('a')), null);
   assert.equal(steerBlock(S('a', { kind: undefined })), null, '종류가 없으면 Claude Code');
   assert.equal(steerBlock(S('a', { state: 'ready' })), null, '쉬는 세션도 고를 수 있다(보통 보내기)');
   assert.equal(steerBlock(S('c', { kind: 'codex' })), null, 'P271: Codex는 일하는 중 입력 칸의 Enter로 지금 턴에 받는다');
   assert.equal(steerBlock(S('c', { kind: 'codex', hooked: false })), null);
+  assert.equal(steerBlock(S('g', { kind: 'agy', hooked: false })), null, 'AGY는 일하는 중 입력 칸이 비었을 때 글+Enter로 받는다');
+  assert.equal(steerBlock(S('g', { kind: 'agy', hooked: false, orch: { on: true } })), 'orchestrates');
   assert.equal(steerBlock(S('o', { kind: 'opencode' })), 'kind');
   assert.equal(steerBlock(S('h', { hooked: false })), 'no_hook');
   assert.equal(steerBlock(null), 'kind');
@@ -44,6 +46,8 @@ test('P248 휴대폰 sendPlan: 기본은 대기열, 스티어링을 고르면 st
   assert.deepEqual(sendPlan(S('a', { state: 'ready' }), 'x', { steer: true }), { method: 'session.send', text: 'x', steer: true }, '상태는 백엔드가 본다(쉬면 보통 보내기)');
   assert.deepEqual(sendPlan(S('c', { kind: 'opencode' }), 'x', { steer: true }), { method: 'session.send', text: 'x' });
   assert.deepEqual(sendPlan(S('x', { kind: 'codex', hooked: false }), 'x', { steer: true }), { method: 'session.send', text: 'x', steer: true }, 'P271: Codex는 스티어링');
+  assert.deepEqual(sendPlan(S('g', { kind: 'agy', hooked: false }), 'x', { steer: true }), { method: 'session.send', text: 'x', steer: true }, 'AGY 휴대폰 바로 보내기(스티어링)');
+  assert.deepEqual(sendPlan(S('g', { kind: 'agy', hooked: false, rest: true }), 'x', { steer: true }), { method: 'session.send', text: 'x' }, '뒤 일만 도는 AGY는 보통 보내기');
   assert.deepEqual(sendPlan(S('h', { hooked: false }), 'x', { steer: true }), { method: 'session.send', text: 'x' });
   assert.deepEqual(sendPlan(S('sh', { kind: 'shell' }), 'ls\n', { steer: true }), { method: 'terminal.input', data: 'ls\r' });
   for (const p of [sendPlan(S('a'), 'x'), sendPlan(S('a'), 'x', { steer: true })]) assert.equal(p.whileWorking, undefined, '옛 바로 넣기(whileWorking type)는 쓰지 않는다');

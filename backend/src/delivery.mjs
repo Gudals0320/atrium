@@ -116,26 +116,25 @@ export function compactBlocks(rt) {
 // P383: OmO(omo)는 일하는 중 Enter가 스티어링 대기열이다(지금 턴의 도구 호출을 마친 뒤 다음 모델 호출 전에 들어간다). 자체 오케스트레이션이어도 스티어링을 받는다
 export const STEER_ORCH_KINDS = new Set(['omo']);
 // P427: 일하는 중 스티어링(typeAside)에 입력 칸의 쓰다 만 글을 비키고 넣는 종류. Claude Code(P143, 치워 두기)와 OmO(지우기, 정확히 아는 글만).
-//   Codex는 비우기 키 Ctrl+C가 지금 턴을 멈추므로 기다린다(P271). 실측 못 한 종류는 넣지 않는다.
-//   함정: AGY는 draft-aside.mjs에서 읽기만 허용(비키기 키 미실측)이고, 일하는 중 입력 처리·제출 확인(hook 없음·step_type 14 기록 시점)도 실측 전이라
-//   canTypeNow·steerBlock·ASIDE_NOW_KINDS에서 뺀다(넣으면 쓰던 초안에 이어 붙여 제출하거나 30초 뒤 unconfirmed로 막힌다)
+//   Codex는 비우기 키 Ctrl+C가 지금 턴을 멈추므로 기다린다(P271).
+//   AGY도 일하는 중 Ctrl+C가 입력 칸을 비우지 않고 진행 중인 턴을 중단한다(1.6.7 실측). 그래서 Codex처럼 쓰다 만 글이 있으면 비키지 않고 기다린다(draft_in_box).
 export const ASIDE_NOW_KINDS = new Set(['claude', 'omo']);
 const orchBlocks = (o, kind) => !!(o && o.on !== false) && !STEER_ORCH_KINDS.has(kind || 'claude');
 export function canTypeNow(view) {
   if (view && orchBlocks(view.orch, view.kind)) return false; // P296: 대기열만(P383: OmO는 뺀다)
   if (!view || view.closed || view.held || !view.termConnected || !view.agentPresent || view.state !== 'working') return false;
   const kind = view.kind || 'claude';
-  return kind === 'codex' || kind === 'omo' || (kind === 'claude' && !!view.hooked); // P383: 일하는 OmO는 입력 칸에 글+Enter(스티어링 대기열)
+  return kind === 'codex' || kind === 'omo' || kind === 'agy' || (kind === 'claude' && !!view.hooked); // P383: OmO. AGY(1.6.7 실측): 일하는 중 글+Enter는 AGY 대기/즉시 전달(▸ 줄), 쓰던 글 있으면 기다림
 }
 // P248: 스티어링(일하는 중에 입력 칸에 넣기)을 받을 수 없는 세션의 까닭 | null. 상태와 상관없이 종류로 정한다(쉬는 동안 고른 스티어링도 같다)
-//   kind: Claude Code·Codex가 아니다(opencode 등), no_hook: hook이 없는 Claude Code(받아들인 세션). canTypeNow의 종류 조건과 같다(P271: Codex는 받는다)
+//   kind: Claude Code·Codex·OmO·AGY가 아니다(opencode 등), no_hook: hook이 없는 Claude Code(받아들인 세션). canTypeNow의 종류 조건과 같다(P271: Codex, P383: OmO, AGY 실측)
 // P296: orchestrates — 자체 오케스트레이션 세션은 입력을 대기열로만 받는다(안의 오케스트레이션이 일의 중심이다)
 // P383: OmO(omo)는 자체 오케스트레이션이어도 스티어링을 받는다(사용자 결정 2026-11-27). Hermes 등 다른 자체 오케스트레이션은 그대로 막는다
 export function steerBlock(s, hooked = s ? s.hooked !== false : false) {
   if (!s) return 'kind';
   const kind = s.kind || 'claude';
   if (s.orch && s.orch.on && !STEER_ORCH_KINDS.has(kind)) return 'orchestrates';
-  if (kind === 'codex' || kind === 'omo') return null;
+  if (kind === 'codex' || kind === 'omo' || kind === 'agy') return null;
   if (kind !== 'claude') return 'kind';
   return hooked ? null : 'no_hook';
 }
@@ -444,7 +443,7 @@ export class DeliveryQueue extends EventEmitter {
   _screenConfirms(d) {
     if (!this.inspect) return false;
     const v = this.view(d.sessionId, d) || {};
-    return (v.kind === 'codex' && !v.hooked) || (v.kind === 'agy' && !!d.bgOnly); // P398: 작업만 도는 AGY는 이미 working이라 working 신호가 새로 오지 않는다. 화면으로 확인한다
+    return (v.kind === 'codex' && !v.hooked) || (v.kind === 'agy' && (!!d.bgOnly || !!d.typed)); // P398: 작업만 도는 AGY와 일하는 중 스티어링(typed)은 이미 working이라 working 신호가 새로 오지 않고 SQLite step_type 14도 소비 뒤 기록된다. 화면('▸ <글>'·빈 칸)으로 확인한다
   }
   _screenMs() { return this.cfg.screenCheckMs ?? 1500; }
   // P184: 그 세션의 맨 앞 전달이 Codex 입력 칸에 남아 아직 제출되지 않았다(마지막으로 본 화면). 그동안 끝난 "턴"(MCP 시작)은 답이 아니다

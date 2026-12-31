@@ -1,7 +1,7 @@
 // AGY 백엔드 핵심 수정 4건 단위 시험:
 // 1. sleep.mjs: statusLine으로 화면 아래 줄('N task(s)')이 숨어도 SQLite 기록(agyItems)과 서브에이전트 진행으로 자동 절전(bgAny·schedOn)을 막는다.
 // 2. unit-stops.mjs: AGY 워커가 비동기 invoke_subagent·뒤 작업을 띄운 채 ready가 되어도 idle_no_done 헛 멈춤을 내지 않는다.
-// 3. delivery.mjs: AGY 로컬 슬래시 명령(/clear·/model·/tasks·/compact)은 _slashTick으로 빨리 확인하고, 스티어링·초안 비키기(canTypeNow·steerBlock·ASIDE_NOW_KINDS)는 미실측이라 제외를 지킨다.
+// 3. delivery.mjs: AGY 로컬 슬래시 명령(/clear·/model·/tasks·/compact)은 _slashTick으로 빨리 확인하고, 일하는 중 스티어링은 화면 확인(_screenConfirms)으로 받되 초안 비키기(ASIDE_NOW_KINDS)는 제외한다(Ctrl+C가 턴을 중단함).
 // 4. state.mjs: hooked: false인 AGY도 시작 직후(phase === 'starting') 종료 시 화면 오류 줄(exit.error·exit.screen)을 수집한다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -340,10 +340,71 @@ test('AGY 로컬 슬래시 명령: /clear·/model·/tasks·/compact은 _slashTic
   assert.equal(d5.bang, false);
 });
 
-test('AGY 스티어링·초안 비키기 제외 불변식: 미실측 AGY는 canTypeNow·steerBlock·ASIDE_NOW_KINDS에서 빠진다', () => {
-  assert.equal(canTypeNow({ kind: 'agy', hooked: false, state: 'working', termConnected: true, agentPresent: true, closed: false, held: false }), false);
-  assert.equal(steerBlock({ kind: 'agy' }, false), 'kind');
-  assert.equal(ASIDE_NOW_KINDS.has('agy'), false);
+test('AGY 스티어링과 초안 보호 불변식: canTypeNow·steerBlock은 허용하되 ASIDE_NOW_KINDS는 제외한다', () => {
+  const base = { kind: 'agy', hooked: false, state: 'working', termConnected: true, agentPresent: true, closed: false, held: false };
+  assert.equal(canTypeNow(base), true);
+  assert.equal(canTypeNow({ ...base, state: 'ready' }), false, '쉬는 중이면 보통 보내기');
+  assert.equal(canTypeNow({ ...base, state: 'waiting' }), false, '질문·권한 창에는 넣지 않는다');
+  assert.equal(canTypeNow({ ...base, orch: { on: true } }), false, '자체 오케스트레이션 AGY는 대기열만');
+  assert.equal(steerBlock({ kind: 'agy' }, false), null);
+  assert.equal(steerBlock({ kind: 'agy', orch: { on: true } }, false), 'orchestrates');
+  assert.equal(ASIDE_NOW_KINDS.has('agy'), false, '일하는 AGY의 Ctrl+C는 턴을 중단하므로 초안 비키기에서 뺀다');
+});
+
+test('AGY 일하는 중 스티어링: 빈 입력 칸이면 넣고 화면(▸ 줄)으로 확인, 쓰던 글·창이 있으면 비키지 않고 기다린다', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 2_000_000 });
+  const sends = [];
+  let asideCalls = 0;
+  let look = { box: 'other', seen: false, noResend: true };
+  const q = new DeliveryQueue({
+    store: fakeStore(),
+    cfg: {
+      submitConfirmMs: 30000, deliveryMaxWaitMs: 900000, inputQuietMs: 0,
+      submitEnterMs: 3000, submitRetryMs: 6000, submitRetries: 2,
+      screenCheckMs: 500, typeCheckMs: 500,
+    },
+    view: () => ({ state: 'working', bgOnly: false, kind: 'agy', hooked: false, termConnected: true, agentPresent: true, closed: false, held: false }),
+    send: async (_sid, text) => { sends.push(text); look = { box: 'empty', seen: true, noResend: true }; },
+    inspect: async () => look,
+    drafts: { aside: async () => { asideCalls++; return { state: 'moved', held: { kind: 'agy', how: 'clear', text: 'x' } }; }, back: async () => ({ result: 'restored' }) },
+  });
+  const run = async (ms, every = 250) => { for (let x = 0; x < ms; x += every) { t.mock.timers.tick(every); q.pump(); await flush(); } };
+
+  // 1) 입력 칸에 쓰던 글(other)이 있으면 비키기(aside)를 부르지 않고 draft / draft_in_box로 기다린다
+  const d = q.enqueue('g1', 'steer msg', { typeNow: true, aside: true });
+  await run(1000);
+  assert.equal(sends.length, 0);
+  assert.equal(asideCalls, 0);
+  assert.equal(d.status, 'queued');
+  assert.equal(d.reason, 'draft');
+  assert.equal(d.steerWhy, 'draft_in_box');
+
+  // 2) 권한·선택 창이 떠 입력 칸을 못 찾으면(unknown) 넣지 않고 no_box로 기다린다
+  look = { box: 'unknown', seen: false, noResend: true };
+  await run(1000);
+  assert.equal(sends.length, 0);
+  assert.equal(d.steerWhy, 'no_box');
+
+  // 3) 입력 칸이 비면 바로 넣고, onAgentWorking 없이도 _screenConfirms로 확인된다
+  look = { box: 'empty', seen: false, noResend: true };
+  await run(1500);
+  assert.deepEqual(sends, ['steer msg']);
+  assert.equal(d.typed, true);
+  assert.equal(d.status, 'confirmed');
+  assert.equal(d.reason, 'screen');
+  assert.equal(asideCalls, 0);
+
+  // 4) 대기열에 쌓인 일반 글을 sendNow로 바로 보내도 일하는 AGY에 즉시 들어가 확인된다
+  look = { box: 'empty', seen: false, noResend: true };
+  const d2 = q.enqueue('g1', 'queued then steer');
+  await run(500);
+  assert.equal(d2.status, 'queued');
+  const res = q.sendNow(d2.deliveryId);
+  assert.equal(res.how, 'type');
+  await run(1500);
+  assert.deepEqual(sends, ['steer msg', 'queued then steer']);
+  assert.equal(d2.status, 'confirmed');
+  assert.equal(d2.reason, 'now_typed');
 });
 
 // ---------- 4. state.mjs: hooked: false AGY 시작 직후 종료 화면 오류 수집 ----------
