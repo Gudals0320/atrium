@@ -342,6 +342,7 @@ html.mt-full-on, html.mt-full-on body { background: var(--chrome-bg); }
 .mt-ph-head .mt-cp.usage.compact .mt-usage-part { display: inline-flex; align-items: center; gap: 4px; }
 .mt-ph-head .mt-cp.usage.compact .mt-usage-logo { width: 13px; height: 13px; flex: none; }
 .mt-ph-head .mt-cp.usage.compact .mt-usage-repname { font-size: 11px; }
+.mt-ph-head .mt-cp.usage.compact .mt-usage-v { font-size: inherit; }
 .mt-usage-pickhint { padding: 0 2px 4px; font-size: 12px; }
 .mt-usage-prov.pickable { cursor: pointer; border-radius: 10px; border: 1px solid transparent; -webkit-tap-highlight-color: transparent; }
 .mt-usage-prov.pickable:active { background: rgba(255, 252, 240, 0.06); }

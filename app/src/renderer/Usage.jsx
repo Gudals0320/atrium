@@ -8,7 +8,7 @@ import { notifyAllowed } from './lib/multiclient.js';
 import { extraRows, balanceOf, sourceKey, probingOf } from './lib/usage.js'; // P314: 펼침 아래쪽 줄, 묻는 중
 import { remoteRows, remainingOn } from './lib/usage.js'; // P451: 원격 기계 묶음, 기계별 남은 양
 import { MachineChip } from './MachineChip.jsx'; // P451
-import { PROVIDERS, PROVIDER_NAME, pillOf, pillLine, repPart, loadRep, saveRep, shortKey, shownWindows, livePct, levelOf, spanOf, windowKey, creditOf, windowLabel, remainingOf, providerOfLauncher, alertText } from './lib/usage.js';
+import { PROVIDERS, PROVIDER_NAME, pillOf, pillLine, repPart, repOrder, validRep, loadRep, saveRep, shownWindows, livePct, levelOf, spanOf, windowKey, creditOf, windowLabel, remainingOf, providerOfLauncher, alertText } from './lib/usage.js';
 import { resetPassed, staleWin, shownAt, whyKey } from './lib/usage.js'; // usage-rework: 리셋 지남·낡음·못 읽은 까닭
 import { KINDS } from './lib/kinds.js';
 import { creditMode, creditPillText } from './lib/p255.js'; // P255: Codex 한도를 다 써서 크레딧을 쓰는 중이면 퍼센트 대신 남은 크레딧
@@ -18,7 +18,6 @@ const span = (t, ms) => { const s = spanOf(ms); return t(s.key, s.vars); };
 const winName = (t, id) => windowLabel(id, t);
 // P214: 보이는 창 이름. AGY의 gemini-5h·gemini-weekly도 5시간·주간(구독 이름 AGY 아래라 Gemini를 붙이지 않는다)
 const kindName = (t, w) => (windowKey(w.kind) ? t(windowKey(w.kind)) : winName(t, w.id));
-const shortName = (t, kind) => (shortKey(kind) ? t(shortKey(kind)) : kind);
 
 // 펼침: 바깥을 누르거나 Esc면 닫는다
 function useDrop() {
@@ -127,8 +126,8 @@ function RemoteBlock({ rows, now }) {
   );
 }
 
-// 위 막대 알약(P214 한 줄 꼴): 구독마다 로고 하나 + 보이는 창만(예 [로고] 5h 42 · 주 88), 값마다 색, 테두리는 가장 높은 값의 색. 누르면 펼침
-// compact(휴대폰 위쪽 줄): 점과 대표 구독의 값 하나만(81%). 구독별 값은 누르면 펼침에.
+// 위 막대 알약(P214 한 줄 꼴): 구독마다 로고 하나 + 보이는 창 수치만 차례로(예 [로고] 6% 3%), 값마다 색, 테두리는 가장 높은 값의 색. 누르면 펼침
+// compact(휴대폰 위쪽 줄): 대표 구독 하나의 로고와 보이는 창 수치들(예 [로고] 6% 3%). 구독별 값은 누르면 펼침에.
 // P256: 대표는 기본 Claude, 펼침에서 구독을 누르면 바뀌고 기기에 기억한다(lib/usage.js repPart). 대표 자료가 없으면 다음 구독. 점·테두리 색은 전처럼 모든 구독 가운데 가장 높은 값
 const lsOf = () => { try { return localStorage; } catch { return null; } };
 // P414: view를 주면 그 값을 그린다(휴대폰 간소 페이지는 판 store 대신 mobile-store의 usage를 준다)
@@ -146,22 +145,33 @@ export function UsagePill({ compact = false, view = undefined }) {
   const pill = pillOf(v, now);
   const line = pillLine(v, now);
   const credit = (k) => creditPillText(creditMode(v.providers && v.providers[k], now)); // P255
-  const title = line.parts.map((x) => { const c = credit(x.provider); return `${x.name} ${x.wins.map((w) => `${kindName(t, w)} ${w.pct == null ? t('usage.unknownPct') : `${w.pct}%`}`).join(' · ')}${c ? ` · ${t(c.key, c.vars)}` : ''}`; }).join('\n') || t('usage.none'); // 풍선에는 한도 창도 남긴다
+  const title = line.parts.map((x) => { const c = credit(x.provider); return `${x.name} ${x.wins.map((w) => `${kindName(t, w)} ${w.pct == null ? t('usage.unknownPct') : `${w.pct}%`}`).join(' · ')}${c ? ` · ${t(c.key, c.vars)}` : ''}`; }).join('\n') || t('usage.none'); // 풍선·aria-label에는 창 이름과 값을 남긴다
+  const renderWins = (provider, wins) => {
+    const c = credit(provider);
+    if (c) return <span className="mt-usage-credit-v" data-role="usage-credit-pill">{t(c.key, c.vars)}</span>;
+    return wins.map((w) => (
+      <span key={w.id} className={`mono mt-usage-v lv-${w.level}${w.stale ? ' stale' : ''}`} data-window={w.id} data-pct={w.pct == null ? '' : w.pct} data-state={w.unknown ? 'reset' : 'known'}>{w.pct == null ? t('usage.unknownPct') : `${w.pct}%`}</span>
+    ));
+  };
+  const compactPart = compact ? (repPart(v, rep, now) || (() => {
+    for (const k of repOrder(rep)) { const x = line.parts.find((p) => p.provider === k); if (x) return { ...x, pct: '', picked: k === validRep(rep) }; }
+    return null;
+  })()) : null;
   return (
     <div className="mt-drop" ref={ref}>
-      <button className={`mt-cp usage lv-${pill.level}${open ? ' on' : ''}${compact ? ' compact' : ' line'}`} title={title} data-role="usage" data-level={pill.level} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button className={`mt-cp usage lv-${pill.level}${open ? ' on' : ''}${compact ? ' compact' : ' line'}`} title={title} aria-label={title} data-role="usage" data-level={pill.level} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {compact && <span className={`mt-usage-dot lv-${pill.level}`} aria-hidden="true" />}
-        {compact && pill.parts.length ? (() => { const top = repPart(v, rep, now); return <span className="mt-usage-part" data-role="usage-rep-part" data-provider={top.provider} data-pct={top.pct} data-picked={top.picked ? '1' : '0'}>{KINDS[top.provider] && KINDS[top.provider].logo ? <img className="mt-usage-logo" src={KINDS[top.provider].logo} alt={top.name} draggable={false} /> : <span className="mt-usage-repname dim">{top.name}</span>}<span className={`mono lv-${top.level}`}>{top.pct}%</span></span>; })() : line.parts.length ? line.parts.map((x, i) => (
+        {compact && compactPart ? (
+          <span className="mt-usage-part" data-role="usage-rep-part" data-provider={compactPart.provider} data-pct={compactPart.pct} data-picked={compactPart.picked ? '1' : '0'}>
+            {KINDS[compactPart.provider] && KINDS[compactPart.provider].logo ? <img className="mt-usage-logo" src={KINDS[compactPart.provider].logo} alt={compactPart.name} draggable={false} /> : <span className="mt-usage-repname dim">{compactPart.name}</span>}
+            {renderWins(compactPart.provider, compactPart.wins)}
+          </span>
+        ) : !compact && line.parts.length ? line.parts.map((x, i) => (
           <Fragment key={x.provider}>
             {i > 0 && <span className="mt-usage-sep" aria-hidden="true" />}
             <span className="mt-usage-part line" data-provider={x.provider} data-pct={x.wins.some((w) => w.pct != null) ? Math.max(...x.wins.filter((w) => w.pct != null).map((w) => w.pct)) : ''}>
               {KINDS[x.provider] && KINDS[x.provider].logo ? <img className="mt-usage-logo" src={KINDS[x.provider].logo} alt={x.name} draggable={false} /> : <span className="dim">{x.name}</span>}
-              {credit(x.provider) ? <span className="mt-usage-credit-v" data-role="usage-credit-pill">{t(credit(x.provider).key, credit(x.provider).vars)}</span> : x.wins.map((w, j) => (
-                <Fragment key={w.id}>
-                  {j > 0 && <span className="mt-usage-dotsep" aria-hidden="true">·</span>}
-                  <span className="mt-usage-k">{shortName(t, w.kind)}</span><span className={`mono mt-usage-v lv-${w.level}${w.stale ? ' stale' : ''}`} data-window={w.id} data-pct={w.pct == null ? '' : w.pct} data-state={w.unknown ? 'reset' : 'known'}>{w.pct == null ? t('usage.unknownPct') : w.pct}</span>
-                </Fragment>
-              ))}
+              {renderWins(x.provider, x.wins)}
             </span>
           </Fragment>
         )) : <span className="dim">{t('usage.label')}</span>}
