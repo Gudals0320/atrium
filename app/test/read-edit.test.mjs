@@ -1,7 +1,7 @@
 // 읽기 화면의 고쳐 다시 보내기: 고치는 글을 쥐기, 판의 답에 따른 다음 값, 키
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { editOf, setEdit, onEdit, sendEdit, afterEdit, loadEdits, editKey, whyKey, atKey, dropParts, wroteOf, setWrote } from '../src/renderer/lib/read-edit.js';
+import { editOf, setEdit, onEdit, sendEdit, afterEdit, loadEdits, editKey, editOver, whyKey, atKey, dropParts, wroteOf, setWrote } from '../src/renderer/lib/read-edit.js';
 import ko from '../src/renderer/locales/ko.js';
 import en from '../src/renderer/locales/en.js';
 
@@ -76,4 +76,15 @@ test('앞 메시지: 확인 한 줄의 글과, 창을 다시 불러온 뒤', () 
   for (const d of [ko, en]) for (const k of ['drop.n', 'drop.one', 'drop.none', 'drop.sessions', 'drop.boards', 'drop.both', 'check', 'sendDrop', 'files', 'filesNote', 'hide', 'wrote.restored', 'wrote.none', 'wrote.failed']) assert.equal(typeof at(d, 'read.edit.' + k), 'string', k);
   const o = { a: { rec: 'r', seq: 1, text: '글', t: 1e12, older: true, k: 'ask', ask: OK, files: true }, b: { rec: 'r', seq: 1, text: '글', t: 1e12, older: true, k: 'busy', ask: OK } }, l = Object.keys(o), m = loadEdits({ length: 2, key: (i) => 'atrium.readEdit.' + l[i], getItem: (k) => JSON.stringify(o[k.slice(16)]) }, 1e12);
   assert.deepEqual([m.get('a').k, m.get('a').ask, m.get('a').older], ['edit', undefined, true], '다시 묻는다'); assert.deepEqual([m.get('b').at, m.get('b').ask.last], ['lost', 77]);
+});
+test('editOver: 완료 후 Claude Code(자리 사라짐)와 AGY(같은 seq에 고친 글 반영) 모두 즉시 칸을 닫는다', () => {
+  const ed = { rec: 'c.db', seq: 2, text: '고친 글', k: 'done' };
+  const v = { loaded: true, rec: 'c.db' };
+  assert.equal(editOver({ ...ed, k: 'busy' }, v, []), false);
+  assert.equal(editOver(ed, { loaded: false, rec: 'c.db' }, []), false);
+  assert.equal(editOver(ed, v, [{ type: 'user', seq: 2, text: '옛 글' }]), false, '아직 옛 글이 남아 있으면 기다린다');
+  assert.equal(editOver(ed, v, [{ type: 'user', seq: 2, text: '고친 글' }]), true, 'AGY: 같은 seq에 고친 글이 들어오면 즉시 닫는다');
+  assert.equal(editOver(ed, v, [{ type: 'user', seq: 2, text: ' 고친 글 \n' }]), true, '앞뒤 공백 차이도 같은 글로 본다');
+  assert.equal(editOver(ed, { loaded: true, rec: 'other.db' }, [{ type: 'user', seq: 2, text: '옛 글' }]), true, '다른 기록으로 바뀌면 닫는다');
+  assert.equal(editOver(ed, v, [{ type: 'user', seq: 100, text: '고친 글' }]), true, 'Claude Code: 옛 seq가 빠지면 즉시 닫는다');
 });

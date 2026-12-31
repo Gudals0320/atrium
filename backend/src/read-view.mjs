@@ -41,6 +41,7 @@ export const BLOCKS_DEFAULT = 24, BLOCKS_MAX = 80;
 const SPAN_MAX = 8 << 20; // 한 번에 거슬러 읽는 바이트 상한(도구만 수천 번인 턴)
 const KEEP_MSGS = 6000, KEEP_AFTER = 4000; // 담아 두는 메시지 수. 넘으면 앞을 버리고 필요할 때 다시 읽는다
 const TEXT_MAX = 60000; // 글 하나의 상한
+const AGY_REWIND_TTL_MS = 40000; // TakeBack.LIMITS.send(25초) + 다음 폴링까지 되돌리기 구간을 유지한다
 // 아직 기록에 없는 글(pend): 주는 수, 들어간 것을 확인했는데 기록에서 못 찾은 글을 두는 시간(보통 / 턴에 끼워 넣은 글·명령·기록 파일이 없을 때), 못 들어간 글을 두는 시간
 const PEND_MAX = 20, IN_MS = 60000, PEND_IN_MS = 10 * 60000, PEND_BAD_MS = 12 * 3600000;
 const CMD = /^\s*(?:!|\/[a-z][\w:-]*(?:\s|$))/i, NEW_TALK = /^\s*\/(?:clear|new|reset)\b/i;
@@ -575,7 +576,7 @@ export class ReadView {
     const cut = Math.max(0, Number(seq) || 0);
     const now = Date.now();
     e.fresh = true; e.sig = '';
-    e.rewoundFrom = e.rewoundAt && now - e.rewoundAt < 10000 ? Math.min(e.rewoundFrom ?? Infinity, cut) : cut;
+    e.rewoundFrom = e.rewoundAt && now - e.rewoundAt < AGY_REWIND_TTL_MS ? Math.min(e.rewoundFrom ?? Infinity, cut) : cut;
     e.rewoundAt = now;
     if (e.used) e.used = new Map();
     if (e.done) e.done = new WeakSet();
@@ -637,7 +638,7 @@ export class ReadView {
       // AGY는 끝 몇 단계를 쓰는 중에 채운다: 끝의 단계들을 다시 주고, 창은 from부터 바꿔 끼운다. 되돌아가기 직후에는 잘린 자리부터 덮어쓴다(창의 첫 자리보다 앞이면 reset으로 내려 firstSeq·more를 맞춘다)
       let rew = null;
       if (e.k === 'agy' && e.rewoundAt) {
-        if (Date.now() - e.rewoundAt < 10000) rew = e.rewoundFrom;
+        if (Date.now() - e.rewoundAt < AGY_REWIND_TTL_MS) rew = e.rewoundFrom;
         else { e.rewoundAt = null; e.rewoundFrom = null; }
       }
       const winStart = e.k === 'agy' && rew != null ? Math.max(0, blocksBack(e.msgs, e.msgs.length, n)) : 0;

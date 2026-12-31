@@ -335,10 +335,31 @@ export class TakeBack {
     }
     return { no: a.actions[want], want };
   }
-  // 입력 칸에 돌아온 옛 글 지우기. 빈 칸의 Ctrl+C는 끝내기 쪽이라 글이 보일 때 한 번만 누른다
+  // 입력 칸에 돌아온 옛 글 지우기.
+  // - Claude Code: 빈 칸의 Ctrl+C는 끝내기 쪽이라 글이 보일 때 한 번만 누른다.
+  // - AGY(1.6.7 실측): Ctrl+C는 입력 칸을 비우지 않는다(Go back / dismiss). Ctrl+U가 현재 줄을 비우므로,
+  //   여러 줄 글은 End→Ctrl+U로 줄을 비우고 Backspace로 앞 줄과 이어 빈 칸이 될 때까지 반복한다.
   async clear(h, text = h.old) {
     this.calm(h, { idle: true });
-    if (!boxIs((await this.box(h)).text, text, { folded: true })) throw halt('box');
+    const start = await this.box(h);
+    if (!boxIs(start.text, text, { folded: true })) throw halt('box');
+    if (isAgy(h.s)) {
+      let prev = start.text;
+      const deadline = Date.now() + this.L.page * 3;
+      const stepWait = Math.min(this.L.page, Math.max(this.L.poll * 4, 200));
+      for (let i = 0; i < 64 && Date.now() < deadline; i++) {
+        if (i > 0) await this.key(h, 'backspace');
+        await this.key(h, 'end');
+        await this.key(h, 'ctrl+u');
+        const next = await this.until(h, stepWait, async (t) => {
+          const x = await this.box(h, t);
+          return x.found && (!x.text || x.text !== prev) ? x : null;
+        });
+        if (next && !next.text) return;
+        if (next) prev = next.text;
+      }
+      throw halt('box');
+    }
     await this.key(h, 'ctrl+c');
     if (!(await this.until(h, this.L.page, async (t) => { const x = await this.box(h, t); return x.found && !x.text; }))) throw halt('box');
   }

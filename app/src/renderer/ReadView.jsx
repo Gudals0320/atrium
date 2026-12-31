@@ -17,7 +17,7 @@ import { statusOf, modelLine, sentKey } from './lib/read-status.js';
 import { buildItems, inputHead, resultHead } from './lib/sdk-face.js';
 import { useStop } from './use-stop.js';
 import { toolLine, itemKey, itemSig, visibleItems, isLong, mergeRead, emptyRead, nowRow, durText, stepMarks, dropAsked, isAsking, thinking, rowPlace, baseName, atEnd, canStop, pendItems, joinPend } from './lib/read-view.js';
-import { editOf, onEdit, setEdit, sendEdit, editKey, whyKey, atKey, dropParts, wroteOf, setWrote } from './lib/read-edit.js';
+import { editOf, onEdit, setEdit, sendEdit, editKey, editOver, whyKey, atKey, dropParts, wroteOf, setWrote } from './lib/read-edit.js';
 import { PATHS, Ic } from './read-icons.jsx';
 import { RunBlock } from './RunBlock.jsx'; // 아래의 도는 일(서브에이전트, 셸, 모더레이터, 워커)
 import './read.css';
@@ -239,8 +239,8 @@ function ReadLog({ s, read, items, detail = false, tail = null, tailKey = '', ro
   const { v, follow, older } = read;
   // 고치는 중이면 그 말풍선 자리에 글 칸. 그 메시지가 이미 대화에서 빠졌으면(거뒀지만 보내지 못함) 대화 끝에 둔다
   const sid = s.sessionId, ed = useSyncExternalStore(onEdit, () => editOf(sid));
-  const edAt = ed && v.loaded ? items.some((x) => x.type === 'user' && x.seq === ed.seq) && v.rec === ed.rec : false;
-  const over = !!ed && ed.k === 'done' && v.loaded && !edAt;
+  const over = editOver(ed, v, items);
+  const edAt = ed && !over && v.loaded ? items.some((x) => x.type === 'user' && x.seq === ed.seq) && v.rec === ed.rec : false;
   useEffect(() => { if (!ed || ed.k !== 'done') return undefined; if (over) { setEdit(sid, null); return undefined; } const h = setTimeout(() => setEdit(sid, null), 8000); return () => clearTimeout(h); }, [ed, over, sid]);
   const editBox = ed && !over ? <EditBox key="edit" s={s} ed={ed} subs={v.subs} phone={phone} /> : null;
   const wrote = useSyncExternalStore(onEdit, () => wroteOf(sid));

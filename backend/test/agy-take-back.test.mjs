@@ -84,6 +84,64 @@ test('agyRewindList/agyRewindOpen/agyDialogOf: 실측 AGY /rewind 목록 파싱 
   assert.equal(agyRewindOpen(permAfterMention), false);
   assert.equal(agyDialogOf(permAfterMention), 'confirm_hint');
 
+  // 회귀(1.6.7 실측): 입력 칸 아래에 열리고 안내 줄 아래에 상태 줄(Gemini ... | Context ...)이 남아도 파싱·열림 인식이 된다
+  const real167 = [
+    '> Reply with exactly: OK1',
+    '',
+    '  OK1',
+    '',
+    RULE,
+    '>',
+    RULE,
+    'Rewind Conversation',
+    '',
+    '  Reply with exactly: OK1',
+    '    (just now)',
+    '',
+    '> Reply with exactly: OK2',
+    '    (just now)',
+    '',
+    '  (current)',
+    '',
+    'Keyboard: ↑/↓ navigate  enter select  esc cancel',
+    '',
+    '  Gemini Hydrogen (Low) | Context 17.5k/1M 6% | Usage 5h 30% 1W 11% | Cost ~$0.031',
+  ].join('\n');
+  const rl = agyRewindList(real167);
+  assert.ok(rl && rl.rows.length === 3 && rl.rows[1].on && rl.rows[2].current);
+  assert.equal(rl.rows[1].text, 'Reply with exactly: OK2');
+  assert.equal(agyRewindPage(real167), 'list');
+  assert.equal(agyRewindOpen(real167), true);
+  assert.equal(agyDialogOf(real167), 'rewind');
+  assert.equal(boxShown('agy', real167), false);
+
+  // 회귀: 좁은 터미널에서 안내 줄이 두 줄로 꺾이고 그 아래에 상태 줄이 있어도 파싱된다
+  const wrappedFoot = [
+    'Rewind Conversation',
+    '',
+    '> 첫 번째',
+    '    (just now)',
+    '',
+    '  (current)',
+    '',
+    'Keyboard: ↑/↓ navigate',
+    '  enter select  esc cancel',
+    '  Gemini Hydrogen (Low) | Context 6%',
+  ].join('\n');
+  const wl = agyRewindList(wrappedFoot);
+  assert.ok(wl && wl.rows.length === 2 && wl.rows[0].on && wl.rows[1].current);
+
+  // 회귀: 대화에 인용된 /rewind 화면 뒤에 일반 입력 칸이나 권한 창이 떠 있으면 rewind로 오탐하지 않는다
+  const quotedBeforeBox = `${AGY_LIST_SAMPLE}\n${RULE}\n> \n${RULE}\n  Gemini Hydrogen (Low) | Context 6%`;
+  assert.equal(agyRewindList(quotedBeforeBox), null);
+  assert.equal(agyRewindOpen(quotedBeforeBox), false);
+  assert.notEqual(agyDialogOf(quotedBeforeBox), 'rewind');
+
+  const quotedBeforePerm = `${AGY_LIST_SAMPLE}\n╭──────────────────────────╮\n│ Requesting permission for: run_command\n╰──────────────────────────╯\n↑/↓ Navigate · enter Confirm`;
+  assert.equal(agyRewindList(quotedBeforePerm), null);
+  assert.equal(agyRewindOpen(quotedBeforePerm), false);
+  assert.equal(agyDialogOf(quotedBeforePerm), 'confirm_hint');
+
   // 회귀: 빈 줄 없는 좁은 레이아웃에서도 메타 줄 뒤 항목이 분리된다
   const tight = [
     'Rewind Conversation',
@@ -198,12 +256,14 @@ function fakeAgy({ box = '', limits = {} } = {}) {
       if (f.page === 'list') {
         const rows = f.rows();
         const body = rows.map((t, i) => {
+          const first = t.includes('\n') ? t.split('\n')[0] + '…' : t;
           const mark = i === f.sel ? '> ' : '  ';
-          return t === '(current)' ? `${mark}${t}` : `${mark}${t}\n    (just now)`;
+          return t === '(current)' ? `${mark}${first}` : `${mark}${first}\n    (just now)`;
         }).join('\n\n');
-        return `Rewind Conversation\n\n${body}\n\nKeyboard: ↑/↓ Navigate  enter Select  esc Cancel`;
+        return `● 답\n\n${RULE}\n> \n${RULE}\nRewind Conversation\n\n${body}\n\nKeyboard: ↑/↓ navigate  enter select  esc cancel\n\n  Gemini Hydrogen (Low) | Context 6%`;
       }
-      return `● 답\n\n${RULE}\n> ${f.box}\n${RULE}\n  gemini-4-neon-medium`;
+      const boxLines = String(f.box || '').split('\n').map((l, i) => (i === 0 ? `> ${l}` : `  ${l}`)).join('\n');
+      return `● 답\n\n${RULE}\n${boxLines}\n${RULE}\n  Gemini Hydrogen (Low) | Context 6%`;
     },
     close() {
       try { b.queue && b.queue.stop && b.queue.stop(); } catch {}
@@ -246,8 +306,19 @@ function fakeAgy({ box = '', limits = {} } = {}) {
           f.sel = f.rows().length - 1;
           continue;
         }
+        if (k === 'ctrl+u') {
+          // AGY 1.6.7 실측: Ctrl+U는 현재 줄(마지막 줄)만 비운다. 여러 줄이면 줄바꿈은 남는다
+          const ls = f.box.split('\n');
+          ls[ls.length - 1] = '';
+          f.box = ls.join('\n');
+          continue;
+        }
+        if (k === 'backspace') {
+          if (f.box.length > 0) f.box = f.box.slice(0, -1);
+          continue;
+        }
         if (k === 'ctrl+c') {
-          f.box = '';
+          // AGY 1.6.7 실측: Ctrl+C는 입력 칸을 비우지 않는다(Go back / dismiss)
         }
       }
     },
@@ -297,12 +368,32 @@ test('AGY canTake·ReadView(edit/ed)·끝 메시지 고쳐 다시 보내기', as
     assert.equal(res.ok, true);
     assert.deepEqual(f.sent, ['고친 질문']);
     assert.ok(f.texts.includes('/rewind'));
+    assert.ok(f.keys.includes('ctrl+u'), 'AGY 입력 칸 비우기는 Ctrl+U를 쓴다');
+    assert.ok(!f.keys.includes('ctrl+c'), 'AGY 입력 칸 비우기는 Ctrl+C를 쓰지 않는다');
 
     // 되돌아가기 후 다시 읽으면 오타 질문/답이 사라지고 고친 질문이 반영된다
     const r2 = await f.view.read({ session: f.s.sessionId, rec: r.rec, afterSeq: r.lastSeq });
     assert.equal(r2.ok, true);
     assert.ok(r2.messages.some((m) => m.text === '고친 질문'));
     assert.ok(!r2.messages.some((m) => m.text === '오타 질문'));
+  } finally { f.close(); }
+});
+
+test('AGY 여러 줄 메시지 고쳐 다시 보내기: End+Ctrl+U+Backspace로 긴 여러 줄(20줄) 입력 칸도 지연 없이 비운다', async () => {
+  const f = fakeAgy();
+  try {
+    f.prompt('첫 질문');
+    f.answer('첫 답');
+    const many = Array.from({ length: 20 }, (_, i) => `줄 ${i + 1}`).join('\n');
+    const seq2 = f.prompt(many);
+    f.answer('둘째 답');
+
+    const r = await f.view.read({ session: f.s.sessionId });
+    const res = await f.tb.run({ session: f.s.sessionId, rec: r.rec, seq: seq2, text: '고친 한 줄' });
+    assert.equal(res.ok, true);
+    assert.deepEqual(f.sent, ['고친 한 줄']);
+    assert.ok(f.keys.filter((k) => k === 'ctrl+u').length >= 20);
+    assert.ok(f.keys.includes('backspace'));
   } finally { f.close(); }
 });
 

@@ -70,6 +70,12 @@ async function ask(api, s, cur) {
   if (editOf(id) !== now) return;
   setEdit(id, r && r.ok ? { ...cur, k: 'ask', files: false, ask: { n: r.n, sessions: r.sessions, boards: r.boards, last: r.last, files: !!r.files, t: Date.now() } } : { ...cur, k: 'fail', at: cur.at || 'none', reason: (r && r.reason) || 'failed' });
 }
+// 완료된 고치기 칸을 닫아도 되는가: 기록에서 옛 자리가 빠졌거나(Claude Code) 같은 자리에 고친 글이 들어왔다(AGY steps.idx 재사용)
+export function editOver(ed, v, items) {
+  if (!ed || ed.k !== 'done' || !v || !v.loaded) return false;
+  const hit = v.rec === ed.rec ? (items || []).find((x) => x.type === 'user' && x.seq === ed.seq) : null;
+  return !hit || hit.text === ed.text || String(hit.text || '').trim() === String(ed.text || '').trim();
+}
 // 글 칸의 키. 한글을 조합하는 중의 Enter·Esc는 조합의 것이다. 휴대폰은 단추로만 보낸다. hold: 옛 글이 이미 거둬졌을 수 있다(이 글이 하나뿐이다). Esc로 버리지 않고 취소 단추로만
 export function editKey(e, phone = false, hold = false) {
   if (e.isComposing || e.keyCode === 229) return null;

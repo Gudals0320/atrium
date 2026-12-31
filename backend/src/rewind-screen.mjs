@@ -169,17 +169,39 @@ export const restoreFailed = (text) => {
 // 입력 칸 아래 줄에 vim 표시가 있는가
 export const vimShown = (text) => String(text || '').split('\n').slice(-6).some((l) => /^\s*-- (?:INSERT|NORMAL|VISUAL|VISUAL LINE|REPLACE) --/.test(l));
 
-// AGY(1.6.x 실측)의 /rewind 화면 읽기. 순수 함수.
+// AGY(1.6.7 실측)의 /rewind 화면 읽기. 순수 함수.
+// - 입력 칸 아래에 열리고, 맨 아래에는 상태 줄("Gemini ... | Context ..."·"? for shortcuts" 등)이 함께 남는다
 // - 제목: "Rewind Conversation"
 // - 항목: 비선택은 "  <첫 줄>", 선택은 "> <첫 줄>"(또는 "❯ "), 아래에 들여 쓴 때 줄("    (just now)"), 맨 끝 항목은 "(current)"
-// - 안내: "Keyboard: ↑/↓ Navigate  enter Select  esc Cancel"
+// - 안내: "Keyboard: ↑/↓ navigate  enter select  esc cancel"
 const AGY_TITLE = /^\s*Rewind Conversation\s*$/;
 const AGY_LIST_FOOT = /^Keyboard:↑\/↓Navigate(?:·)?enterSelect(?:·)?escCancel$/i;
 const AGY_META = /^\s{3,}\([^)]+\)\s*$/;
+const AGY_OTHER_UI = /^─{10,}|[╭╮╰╯│┌┐└┘]|Requesting permission for\b|Do you trust the contents of this project\?|\benter\s+confirm\b|\besc\s+dismiss\b|\[y\/N\]/i;
+const AGY_ROW_LIKE = /^\s*(?:[>❯]\s+\S| {2,}\S|[↑↓]\s*\d+\s+more\s*$)/i;
+// AGY는 /rewind 안내 줄 아래에 상태 줄·단축키 줄이 1~3줄 더 붙는다: 끝에서 비어 있지 않은 6줄 안에서 안내 줄(최대 3줄 꺾임)을 찾는다.
+// 아래에 입력 칸 가로줄·다른 대화 상자 표지(AGY_OTHER_UI)가 먼저 나오면 위쪽 대화에 인용된 /rewind 글이므로 멈춘다.
+function agyFootAt(lines) {
+  let skipped = 0;
+  for (let end = lines.length - 1; end >= 0 && skipped < 6; end--) {
+    if (!lines[end].trim()) continue;
+    if (AGY_OTHER_UI.test(lines[end])) return -1;
+    let got = '';
+    for (let i = end, n = 0; i >= 0 && n < 3; i--) {
+      if (!lines[i].trim()) continue;
+      if (i < end && AGY_OTHER_UI.test(lines[i])) break;
+      n++;
+      got = bare(lines[i]) + got;
+      if (AGY_LIST_FOOT.test(got)) return i;
+    }
+    skipped++;
+  }
+  return -1;
+}
 export function agyRewindList(text) {
   const lines = String(text || '').split('\n').map((l) => l.replace(/\s+$/, ''));
   while (lines.length && !lines[lines.length - 1]) lines.pop();
-  const foot = footAt(lines, AGY_LIST_FOOT);
+  const foot = agyFootAt(lines);
   if (foot < 0) return null;
   let top = -1;
   for (let i = foot - 1; i >= 0; i--) { if (AGY_TITLE.test(lines[i])) { top = i; break; } }
@@ -212,8 +234,6 @@ export function agyRewindList(text) {
   if (n > 1 && down == null && !last) return null;
   return { rows, above: up ?? (n > 1 || down != null ? 0 : null), below: down ?? (last ? 0 : null) };
 }
-const AGY_OTHER_UI = /^─{10,}|[╭╮╰╯│┌┐└┘]|Requesting permission for\b|Do you trust the contents of this project\?|\benter\s+confirm\b|\besc\s+dismiss\b|\[y\/N\]/i;
-const AGY_ROW_LIKE = /^\s*(?:[>❯]\s+\S| {2,}\S|[↑↓]\s*\d+\s+more\s*$)/i;
 export const agyRewindPage = (text) => {
   if (agyRewindList(text)) return 'list';
   const lines = String(text || '').split('\n').map((l) => l.replace(/\s+$/, ''));
@@ -222,9 +242,10 @@ export const agyRewindPage = (text) => {
   const top = tail.findLastIndex((l) => AGY_TITLE.test(l));
   if (top < 0) return null;
   const below = tail.slice(top + 1);
-  if (footAt(below, AGY_LIST_FOOT) >= 0) return 'list';
-  // 안내 줄이 아직 안 그려졌거나 잘린 경우: 제목 아래가 항목/메타 줄뿐이고 다른 창 표지가 없을 때만 되돌아가기 화면으로 본다
+  // 다른 창·입력 칸 표지가 제목 아래에 나오면 대화 속 인용이므로 되돌아가기 화면이 아니다
   if (below.some((l) => AGY_OTHER_UI.test(l))) return null;
+  if (agyFootAt(below) >= 0) return 'list';
+  // 안내 줄이 아직 안 그려졌거나 잘린 경우: 제목 아래가 항목/메타 줄뿐일 때만 되돌아가기 화면으로 본다
   const nonEmpty = below.filter((l) => l.trim());
   return nonEmpty.every((l) => AGY_ROW_LIKE.test(l)) ? 'list' : null;
 };
