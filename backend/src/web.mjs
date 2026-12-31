@@ -801,9 +801,10 @@ export class WebServer {
         if (p === '/web/file' && (req.method === 'GET' || req.method === 'HEAD')) {
           await device();
           const raw = url.searchParams.get('path') || '';
-          const r = inspectWebFile(raw, this.fileRoots());
+          const roots = this.fileRoots();
+          const r = inspectWebFile(raw, roots);
           if (!r.ok) throw apiErr(r.code, r.code, r.status);
-          return serveWebFile(req, res, { ...r, download: url.searchParams.get('download') === '1' });
+          return serveWebFile(req, res, { ...r, download: url.searchParams.get('download') === '1', roots });
         }
         return send(404, { error: { code: 'not_found', message: p } });
       } catch (e) { this.note(ev, null, { ...meta, reason: this.reasonOf(e) }); fail(e); }

@@ -5,10 +5,13 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const WEB_FILE_STAT_MAX = 64;
 const MAX_PATH_LEN = 1024;
 const MB = 1024 * 1024;
+export const HTML_INLINE_MAX_PER_IMAGE = 10 * MB;
+export const HTML_INLINE_MAX_TOTAL = 30 * MB;
 
 export const WEB_FILE_TYPES = Object.freeze({
   '.md':       { mime: 'text/markdown; charset=utf-8', maxBytes: 5 * MB, view: 'markdown', sandbox: false },
@@ -138,8 +141,192 @@ function contentDisposition(filename, download) {
   return `${download ? 'attachment' : 'inline'}; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }
 
+const SKIP_URL_RE = /^(?:data:|https?:|blob:|javascript:|mailto:|#|\/\/)/i;
+const OTHER_SCHEME_RE = /^[A-Za-z][A-Za-z0-9+.-]+:/;
+const CSS_URL_RE = /\/\*[\s\S]*?\*\/|url\(\s*(?:"([^"]*)"|'([^']*)'|([^)'"]+))\s*\)/gi;
+const HTML_TOKEN_RE = /<!--[\s\S]*?-->|<script(?=\s|>)(?:"[^"]*"|'[^']*'|[^'">])*>[\s\S]*?(?:<\/script\s*>|$)|(<style(?=\s|>)(?:"[^"]*"|'[^']*'|[^'">])*>)([\s\S]*?)(<\/style\s*>|$)|<([A-Za-z][A-Za-z0-9:-]*)(?=\s|\/?>)((?:"[^"]*"|'[^']*'|[^'">])*)(\/?)>/gi;
+const ATTR_RE = /([A-Za-z_:][A-Za-z0-9_.:-]*)(\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
+
+function resolveLocalImagePath(rawUrl, htmlFile) {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed || SKIP_URL_RE.test(trimmed)) return null;
+  const qIdx = trimmed.search(/[?#]/);
+  const clean = qIdx >= 0 ? trimmed.slice(0, qIdx) : trimmed;
+  if (!clean) return null;
+  if (/^file:\/\//i.test(clean)) {
+    try {
+      return fileURLToPath(clean);
+    } catch {
+      let dec;
+      try { dec = decodeURIComponent(clean); } catch { dec = clean; }
+      const mWin = /^file:\/\/\/([A-Za-z]:[\\/].*)$/i.exec(dec);
+      if (mWin) return path.normalize(mWin[1]);
+      const mPosix = /^file:\/\/(\/.*)$/i.exec(dec);
+      if (mPosix) return mPosix[1];
+      return null;
+    }
+  }
+  if (OTHER_SCHEME_RE.test(clean)) return null;
+  let decoded;
+  try { decoded = decodeURIComponent(clean); } catch { decoded = clean; }
+  if (!decoded) return null;
+  if (/^[A-Za-z]:[\\/]/.test(decoded) || decoded.startsWith('/')) return decoded;
+  return path.resolve(path.dirname(htmlFile), decoded);
+}
+
+const ENTITY_QUOTE_RE = /^(&quot;|&#34;|&#39;|&#x27;)(.*)\1$/i;
+
+function rewriteCssUrls(css, inlineUrl) {
+  return css.replace(CSS_URL_RE, (full, dq, sq, uq) => {
+    if (full.startsWith('/*')) return full;
+    if (dq !== undefined) {
+      const next = inlineUrl(dq);
+      return next ? `url("${next}")` : full;
+    }
+    if (sq !== undefined) {
+      const next = inlineUrl(sq);
+      return next ? `url('${next}')` : full;
+    }
+    const trimmed = uq.trim();
+    const em = ENTITY_QUOTE_RE.exec(trimmed);
+    if (em) {
+      const next = inlineUrl(em[2]);
+      return next ? `url(${em[1]}${next}${em[1]})` : full;
+    }
+    const next = inlineUrl(trimmed);
+    return next ? `url(${next})` : full;
+  });
+}
+
+function rewriteSrcset(value, inlineUrl) {
+  let out = '';
+  let i = 0;
+  const n = value.length;
+  while (i < n) {
+    // 앞 공백·여분 쉼표 유지
+    while (i < n && (/\s/.test(value[i]) || value[i] === ',')) { out += value[i++]; }
+    if (i >= n) break;
+    // URL 토큰(공백 전까지)
+    const urlStart = i;
+    while (i < n && !/\s/.test(value[i])) i++;
+    let urlPart = value.slice(urlStart, i);
+    // 디스크립터 없이 쉼표로 끝나는 후보
+    let trailingCommas = '';
+    while (urlPart.endsWith(',')) {
+      trailingCommas = ',' + trailingCommas;
+      urlPart = urlPart.slice(0, -1);
+    }
+    const next = inlineUrl(urlPart);
+    out += (next || urlPart) + trailingCommas;
+    if (trailingCommas) continue;
+    // 디스크립터(다음 쉼표 또는 끝까지, 괄호 안 쉼표는 무시)
+    const descStart = i;
+    let depth = 0;
+    while (i < n) {
+      const ch = value[i];
+      if (ch === '(') depth++;
+      else if (ch === ')' && depth > 0) depth--;
+      else if (ch === ',' && depth === 0) break;
+      i++;
+    }
+    out += value.slice(descStart, i);
+    if (i < n && value[i] === ',') { out += value[i++]; }
+  }
+  return out;
+}
+
+// HTML 미리보기용 로컬 이미지 인라인 치환(allow-same-origin 없는 sandbox 격리 유지).
+// - 허용 루트(roots) 안의 실제 이미지(spec.view === 'image')만 data URI로 치환한다.
+// - <script> 블록·HTML 주석·외부/인라인 스킴 URL은 건드리지 않는다.
+export function inlineHtmlImages(
+  html,
+  { htmlFile, roots, maxTotalBytes = HTML_INLINE_MAX_TOTAL, maxPerImageBytes = HTML_INLINE_MAX_PER_IMAGE } = {},
+) {
+  if (typeof html !== 'string' || !html || !htmlFile || !roots) return html;
+  const normRoots = Array.isArray(roots) && roots.length && roots[0] && roots[0].prefix ? roots : normalizeRoots(roots);
+  if (!normRoots.length) return html;
+
+  const perImageLimit = Math.max(0, Number(maxPerImageBytes) || 0);
+  const totalLimit = Math.max(0, Number(maxTotalBytes) || 0);
+  let totalBytes = 0;
+  // realPath -> { dataUri, bytes } | null
+  const cache = new Map();
+
+  const inlineUrl = (rawUrl) => {
+    const resolved = resolveLocalImagePath(rawUrl, htmlFile);
+    if (!resolved) return null;
+    const r = inspectWebFile(resolved, normRoots);
+    if (!r.ok || r.spec.view !== 'image') return null;
+
+    if (cache.has(r.file)) {
+      const entry = cache.get(r.file);
+      if (!entry) return null;
+      if (totalBytes + entry.bytes > totalLimit) return null;
+      totalBytes += entry.bytes;
+      return entry.dataUri;
+    }
+
+    const limit = Math.min(perImageLimit, r.spec.maxBytes);
+    if (r.size > limit) {
+      cache.set(r.file, null);
+      return null;
+    }
+    if (totalBytes + r.size > totalLimit) return null;
+
+    let buf;
+    try { buf = fs.readFileSync(r.file); } catch { cache.set(r.file, null); return null; }
+    if (buf.length > limit) {
+      cache.set(r.file, null);
+      return null;
+    }
+    if (totalBytes + buf.length > totalLimit) return null;
+
+    const dataUri = `data:${r.spec.mime};base64,${buf.toString('base64')}`;
+    cache.set(r.file, { dataUri, bytes: buf.length });
+    totalBytes += buf.length;
+    return dataUri;
+  };
+
+  return html.replace(HTML_TOKEN_RE, (full, styleOpen, styleBody, styleClose, tagName, attrs, selfClose) => {
+    if (styleOpen !== undefined) {
+      return `${styleOpen}${rewriteCssUrls(styleBody, inlineUrl)}${styleClose}`;
+    }
+    if (!tagName) return full; // 주석 또는 <script>...</script>
+    const tag = tagName.toLowerCase();
+    const newAttrs = attrs.replace(ATTR_RE, (attrFull, attrName, eq, dq, sq, uq) => {
+      const name = attrName.toLowerCase();
+      const quote = dq !== undefined ? '"' : sq !== undefined ? "'" : '';
+      const val = dq !== undefined ? dq : sq !== undefined ? sq : uq;
+
+      if (name === 'style') {
+        const next = rewriteCssUrls(val, inlineUrl);
+        if (next === val) return attrFull;
+        const q = quote || '"';
+        return `${attrName}${eq}${q}${next}${q}`;
+      }
+      if ((tag === 'img' && name === 'src')
+        || (tag === 'image' && (name === 'href' || name === 'xlink:href'))
+        || (tag === 'video' && name === 'poster')) {
+        const next = inlineUrl(val);
+        if (!next) return attrFull;
+        const q = quote || '"';
+        return `${attrName}${eq}${q}${next}${q}`;
+      }
+      if ((tag === 'img' || tag === 'source') && name === 'srcset') {
+        const next = rewriteSrcset(val, inlineUrl);
+        if (next === val) return attrFull;
+        const q = quote || '"';
+        return `${attrName}${eq}${q}${next}${q}`;
+      }
+      return attrFull;
+    });
+    if (newAttrs === attrs) return full;
+    return `<${tagName}${newAttrs}${selfClose}>`;
+  });
+}
+
 // 파일 HTTP 응답. 모든 인라인 파일에 Content-Security-Policy를 강제한다(HTML: sandbox allow-scripts allow-forms allow-popups, SVG·XML: sandbox, PDF: default-src 'none'; object-src 'self', 그 외: default-src 'none'; sandbox)
-export function serveWebFile(req, res, { file, spec, size, download = false }) {
+export function serveWebFile(req, res, { file, spec, size, download = false, roots = null }) {
   const isHtml = spec.mime.startsWith('text/html');
   const isPdf = spec.mime === 'application/pdf';
   const csp = spec.sandbox
@@ -155,6 +342,22 @@ export function serveWebFile(req, res, { file, spec, size, download = false }) {
     'x-frame-options': 'SAMEORIGIN',
     'content-security-policy': csp,
   };
+  if (isHtml && !download && roots) {
+    let body;
+    try {
+      const rawHtml = fs.readFileSync(file, 'utf8');
+      const inlined = inlineHtmlImages(rawHtml, { htmlFile: file, roots });
+      body = Buffer.from(inlined, 'utf8');
+    } catch {
+      res.writeHead(500);
+      res.end();
+      return;
+    }
+    headers['content-length'] = String(body.length);
+    res.writeHead(200, headers);
+    res.end(req.method === 'HEAD' ? undefined : body);
+    return;
+  }
   res.writeHead(200, headers);
   if (req.method === 'HEAD') { res.end(); return; }
   const stream = fs.createReadStream(file);

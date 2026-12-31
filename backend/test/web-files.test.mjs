@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import { inspectWebFile, statWebFiles, serveWebFile, isBlockedFile, normalizeRoots } from '../src/web-files.mjs';
+import { pathToFileURL } from 'node:url';
+import { inspectWebFile, statWebFiles, serveWebFile, inlineHtmlImages, isBlockedFile, normalizeRoots } from '../src/web-files.mjs';
 import { WebServer } from '../src/web.mjs';
 import { Store } from '../src/store.mjs';
 import { Backend } from '../src/backend.mjs';
@@ -269,6 +270,268 @@ test('WebServer /web/file-stat·/web/file: 미인증은 401, 짝 맺은 기기�
     headers: { cookie, 'sec-fetch-site': 'cross-site' },
   });
   assert.equal(cross.status, 403);
+
+  web.stop();
+  srv.close();
+  store.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('inlineHtmlImages: 상대·인코딩·절대·file URL과 img/srcset/svg/video/CSS url을 data URI로 치환한다', () => {
+  const dir = tmp();
+  const root = path.join(dir, 'repo');
+  const pages = path.join(root, 'pages');
+  const sub = path.join(pages, 'sub');
+  fs.mkdirSync(sub, { recursive: true });
+
+  const pngBuf = Buffer.from('PNG_FIG_1');
+  const jpgBuf = Buffer.from('JPG_SUB_A');
+  const webpBuf = Buffer.from('WEBP_UP_B');
+  const korBuf = Buffer.from('PNG_KOREAN_SPACE');
+  const svgBuf = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
+  const gifBuf = Buffer.from('GIF89a');
+
+  const fPng = path.join(pages, 'fig.png');
+  const fJpg = path.join(sub, 'a.jpg');
+  const fWebp = path.join(root, 'b.webp');
+  const fKor = path.join(pages, '그림 1.png');
+  const fSvg = path.join(pages, 'icon.svg');
+  const fGif = path.join(pages, 'poster.gif');
+  const htmlFile = path.join(pages, 'report.html');
+
+  fs.writeFileSync(fPng, pngBuf);
+  fs.writeFileSync(fJpg, jpgBuf);
+  fs.writeFileSync(fWebp, webpBuf);
+  fs.writeFileSync(fKor, korBuf);
+  fs.writeFileSync(fSvg, svgBuf);
+  fs.writeFileSync(fGif, gifBuf);
+
+  const fileUrl = pathToFileURL(fPng).href;
+  const html = [
+    '<!doctype html><html><head><style>',
+    '/* url("fig.png") */',
+    '.hero { background: url("fig.png?v=1"); }',
+    '.card { background-image: url(\'./sub/a.jpg#top\'); }',
+    '.raw { background-image: url(../b.webp); }',
+    '</style></head><body>',
+    '<img src="fig.png?v=2#frag">',
+    "<img src='./sub/a.jpg'>",
+    '<img src=../b.webp>',
+    '<img src="%EA%B7%B8%EB%A6%BC%201.png">',
+    `<img src="${fileUrl}">`,
+    `<img src="${fJpg}">`,
+    '<img srcset="fig.png 1x, ./sub/a.jpg 2x, https://example.com/c.png 3x">',
+    '<picture><source srcset="../b.webp 800w, %EA%B7%B8%EB%A6%BC%201.png 1600w"></picture>',
+    '<svg><image href="icon.svg" /><image xlink:href="fig.png" /></svg>',
+    '<video poster="poster.gif"></video>',
+    '<div style="background: url(\'fig.png\')"></div>',
+    "<div style='background: url(\"./sub/a.jpg\")'></div>",
+    '<div style="background: url(&quot;fig.png&quot;)"></div>',
+    '</body></html>',
+  ].join('\n');
+
+  const out = inlineHtmlImages(html, { htmlFile, roots: [root] });
+  const pngUri = `data:image/png;base64,${pngBuf.toString('base64')}`;
+  const jpgUri = `data:image/jpeg;base64,${jpgBuf.toString('base64')}`;
+  const webpUri = `data:image/webp;base64,${webpBuf.toString('base64')}`;
+  const korUri = `data:image/png;base64,${korBuf.toString('base64')}`;
+  const svgUri = `data:image/svg+xml;base64,${svgBuf.toString('base64')}`;
+  const gifUri = `data:image/gif;base64,${gifBuf.toString('base64')}`;
+
+  assert.ok(out.includes('/* url("fig.png") */'), 'CSS 주석 안 url은 건드리지 않는다');
+  assert.ok(out.includes(`.hero { background: url("${pngUri}"); }`));
+  assert.ok(out.includes(`.card { background-image: url('${jpgUri}'); }`));
+  assert.ok(out.includes(`.raw { background-image: url(${webpUri}); }`));
+  assert.ok(out.includes(`<img src="${pngUri}">`));
+  assert.ok(out.includes(`<img src='${jpgUri}'>`));
+  assert.ok(out.includes(`<img src="${webpUri}">`), '따옴표 없던 속성은 안전하게 따옴표로 감싼다');
+  assert.ok(out.includes(`<img src="${korUri}">`));
+  assert.ok(!out.includes(fileUrl), 'file:/// URL이 data URI로 치환된다');
+  assert.ok(!out.includes(fJpg), '절대 경로 이미지가 data URI로 치환된다');
+  assert.ok(out.includes(`<img src="${jpgUri}">`));
+  assert.ok(out.includes(`srcset="${pngUri} 1x, ${jpgUri} 2x, https://example.com/c.png 3x"`));
+  assert.ok(out.includes(`srcset="${webpUri} 800w, ${korUri} 1600w"`));
+  assert.ok(out.includes(`<image href="${svgUri}" />`));
+  assert.ok(out.includes(`<image xlink:href="${pngUri}" />`));
+  assert.ok(out.includes(`<video poster="${gifUri}"></video>`));
+  assert.ok(out.includes(`<div style="background: url('${pngUri}')"></div>`));
+  assert.ok(out.includes(`<div style='background: url("${jpgUri}")'></div>`));
+  assert.ok(out.includes(`<div style="background: url(&quot;${pngUri}&quot;)"></div>`));
+
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('inlineHtmlImages: 외부·인라인 스킴 URL과 <script>·HTML 주석 내부는 건드리지 않는다', () => {
+  const dir = tmp();
+  const root = path.join(dir, 'repo');
+  fs.mkdirSync(root, { recursive: true });
+  fs.writeFileSync(path.join(root, 'fig.png'), 'PNG_DATA');
+  const htmlFile = path.join(root, 'index.html');
+
+  const html = [
+    '<!-- <img src="fig.png"> -->',
+    '<img src="http://example.com/a.png">',
+    '<img src="https://example.com/b.png">',
+    '<img src="data:image/png;base64,AAAA">',
+    '<img src="blob:https://example.com/1">',
+    '<img src="javascript:alert(1)">',
+    '<img src="mailto:a@b.c">',
+    '<img src="#anchor">',
+    '<img src="//cdn.example.com/x.png">',
+    '<script>const s = \'<img src="fig.png">\'; const c = "url(fig.png)";</script>',
+  ].join('\n');
+
+  const out = inlineHtmlImages(html, { htmlFile, roots: [root] });
+  assert.equal(out, html);
+
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('inlineHtmlImages: 루트 밖·심볼릭 링크 탈출·민감 파일·비이미지 파일은 인라인하지 않는다', () => {
+  const dir = tmp();
+  const root = path.join(dir, 'repo');
+  const outside = path.join(dir, 'outside');
+  fs.mkdirSync(path.join(root, '.git'), { recursive: true });
+  fs.mkdirSync(outside, { recursive: true });
+
+  fs.writeFileSync(path.join(outside, 'outside.png'), 'SECRET_OUTSIDE_PNG');
+  fs.writeFileSync(path.join(root, '.git', 'logo.png'), 'SECRET_GIT_PNG');
+  fs.writeFileSync(path.join(root, '.env'), 'SECRET=1');
+  fs.writeFileSync(path.join(root, 'note.txt'), 'plain text');
+  fs.writeFileSync(path.join(root, 'data.json'), '{"k":"v"}');
+  fs.writeFileSync(path.join(root, 'other.html'), '<p>hi</p>');
+
+  const escapeDir = path.join(root, 'escape');
+  fs.symlinkSync(outside, escapeDir, process.platform === 'win32' ? 'junction' : 'dir');
+
+  const htmlFile = path.join(root, 'index.html');
+  const html = [
+    '<img src="../outside/outside.png">',
+    '<img src="escape/outside.png">',
+    '<img src=".git/logo.png">',
+    '<img src=".env">',
+    '<img src="note.txt">',
+    '<img src="data.json">',
+    '<img src="other.html">',
+    '<style>.a{background:url("data.json")}.b{background:url("../outside/outside.png")}</style>',
+  ].join('\n');
+
+  const out = inlineHtmlImages(html, { htmlFile, roots: [root] });
+  assert.equal(out, html);
+  assert.ok(!out.includes('data:'), '차단·비이미지 대상은 하나도 data URI로 바뀌지 않는다');
+
+  // 파일 심볼릭 링크(.png -> 비이미지 .txt) 차단 검증(권한 있는 환경에서)
+  const sneakyLink = path.join(root, 'fake.png');
+  try {
+    fs.symlinkSync(path.join(root, 'note.txt'), sneakyLink, 'file');
+    const linkHtml = '<img src="fake.png">';
+    assert.equal(inlineHtmlImages(linkHtml, { htmlFile, roots: [root] }), linkHtml);
+  } catch (e) {
+    if (e.code !== 'EPERM' && e.code !== 'EACCES') throw e;
+  }
+
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('inlineHtmlImages: maxTotalBytes·maxPerImageBytes 초과 시 안전하게 중단하고 동일 파일은 캐시한다', () => {
+  const dir = tmp();
+  const root = path.join(dir, 'repo');
+  fs.mkdirSync(root, { recursive: true });
+
+  const aBuf = Buffer.alloc(60, 0x41);
+  const bBuf = Buffer.alloc(60, 0x42);
+  const bigBuf = Buffer.alloc(200, 0x43);
+  fs.writeFileSync(path.join(root, 'a.png'), aBuf);
+  fs.writeFileSync(path.join(root, 'b.png'), bBuf);
+  fs.writeFileSync(path.join(root, 'big.png'), bigBuf);
+  const htmlFile = path.join(root, 'index.html');
+
+  // maxPerImageBytes(100) 초과 big.png는 건너뛰고, maxTotalBytes(100) 초과 b.png는 원본 유지
+  const html = '<img src="big.png"><img src="a.png"><img src="b.png">';
+  const out = inlineHtmlImages(html, { htmlFile, roots: [root], maxPerImageBytes: 100, maxTotalBytes: 100 });
+  const aUri = `data:image/png;base64,${aBuf.toString('base64')}`;
+  assert.equal(out, `<img src="big.png"><img src="${aUri}"><img src="b.png">`);
+
+  // 동일 real 파일 반복 참조 시 한 번만 읽는다
+  const dupHtml = '<img src="a.png"><img src="./a.png">';
+  const origRead = fs.readFileSync;
+  let reads = 0;
+  fs.readFileSync = (...args) => { reads++; return origRead(...args); };
+  let dupOut;
+  try {
+    dupOut = inlineHtmlImages(dupHtml, { htmlFile, roots: [root], maxTotalBytes: 500 });
+  } finally {
+    fs.readFileSync = origRead;
+  }
+  assert.equal(reads, 1);
+  assert.equal(dupOut, `<img src="${aUri}"><img src="${aUri}">`);
+
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('WebServer /web/file HTML 미리보기: GET/HEAD 인라인·content-length·CSP 유지, download=1은 원본 유지', async () => {
+  const dir = tmp();
+  const dataDir = path.join(dir, 'data');
+  const repo = path.join(dir, 'repo');
+  const outside = path.join(dir, 'outside');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(repo, { recursive: true });
+  fs.mkdirSync(outside, { recursive: true });
+
+  const pngBuf = Buffer.from('PNG_PREVIEW_BYTES');
+  fs.writeFileSync(path.join(repo, 'chart.png'), pngBuf);
+  fs.writeFileSync(path.join(outside, 'secret.png'), 'NOPE');
+  const rawHtml = '<!doctype html><html><body><img src="chart.png"><img src="../outside/secret.png"></body></html>';
+  const htmlPath = path.join(repo, 'view.html');
+  fs.writeFileSync(htmlPath, rawHtml);
+
+  const store = new Store(path.join(dataDir, 'board.db'));
+  const srv = http.createServer();
+  await new Promise((res) => srv.listen(0, '127.0.0.1', res));
+  const { port } = srv.address();
+  const web = new WebServer({
+    cfg: { port, dataDir, profile: 'dev', terminalSession: 't' },
+    store, api: null,
+    allowedDirs: () => [repo],
+    settings: () => ({ remoteAccess: true, remotePasskey: false }),
+  });
+  srv.on('request', (req, res) => { if (!web.handleHttp(req, res)) { res.writeHead(404); res.end(); } });
+
+  const base = `http://127.0.0.1:${port}`;
+  const { code } = web.pairing.newCode();
+  const pair = await fetch(`${base}/web/pair/code`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: base },
+    body: JSON.stringify({ code, name: 'HtmlPreviewTest' }),
+  });
+  const cookie = (pair.headers.get('set-cookie') || '').split(';')[0];
+
+  const pngUri = `data:image/png;base64,${pngBuf.toString('base64')}`;
+  const expectedInlined = `<!doctype html><html><body><img src="${pngUri}"><img src="../outside/secret.png"></body></html>`;
+  const expectedLen = String(Buffer.byteLength(expectedInlined, 'utf8'));
+
+  // GET 인라인 미리보기
+  const rGet = await fetch(`${base}/web/file?path=${encodeURIComponent(htmlPath)}`, { headers: { cookie } });
+  assert.equal(rGet.status, 200);
+  assert.equal(rGet.headers.get('content-security-policy'), 'sandbox allow-scripts allow-forms allow-popups');
+  assert.equal(rGet.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(rGet.headers.get('cache-control'), 'private, no-store');
+  assert.equal(rGet.headers.get('x-frame-options'), 'SAMEORIGIN');
+  assert.equal(rGet.headers.get('content-length'), expectedLen);
+  assert.equal(await rGet.text(), expectedInlined);
+
+  // HEAD 요청도 치환된 본문 길이와 일치
+  const rHead = await fetch(`${base}/web/file?path=${encodeURIComponent(htmlPath)}`, { method: 'HEAD', headers: { cookie } });
+  assert.equal(rHead.status, 200);
+  assert.equal(rHead.headers.get('content-length'), expectedLen);
+  assert.equal(rHead.headers.get('content-security-policy'), 'sandbox allow-scripts allow-forms allow-popups');
+
+  // download=1은 원본 HTML 그대로 내려준다
+  const rDl = await fetch(`${base}/web/file?path=${encodeURIComponent(htmlPath)}&download=1`, { headers: { cookie } });
+  assert.equal(rDl.status, 200);
+  assert.match(rDl.headers.get('content-disposition') || '', /^attachment;/);
+  assert.equal(rDl.headers.get('content-length'), String(Buffer.byteLength(rawHtml, 'utf8')));
+  assert.equal(await rDl.text(), rawHtml);
 
   web.stop();
   srv.close();
