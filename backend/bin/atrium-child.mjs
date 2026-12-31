@@ -23,7 +23,7 @@
 //       atrium plan [show|list|new|goal|metric|ms|focus|item|check|owner|status|import|export|log] … [--plan <이름|번호>] [--json]   (P304: 리포별 목표·마일스톤 레인. 사용법 atrium help plan)
 //       atrium answer <이름> <번호|"글"> [<번호|"글">]… [--json]   (P384: 하위의 질문 창에 답하기, 일 부모만)
 //       atrium schedule "<글>" (--in <기간> | --at "<시각>") [--to <이름>] [--every <기간> [--times N] [--until "<시각>"]] [--missed send|skip|ask] [--when "<명령>" [--shell bash|powershell|cmd] [--timeout 30s]] [--file 경로] | --list [--all] | --cancel <번호> [--json]   (P396: 판 예약, P433: 조건 예약 --when)
-//       atrium know "<물음>" [-k N] [--kind 종류] [--before 시각|커밋] [--self] [--json] | know --for <경로|주제어> [...] | know open <포인터> [--context n] | know unit <PNNN> | know build [--full] | know --usage [--since 날짜|7d]   (P364: 작업 지식 찾기)
+//       atrium know "<물음>" [-k N] [--kind 종류] [--before 시각|커밋] [--self] [--json] | know --for <경로|주제어> [...] | know unit <PNNN> | know build [--full] | know --usage [--since 날짜|7d]   (P364: 작업 지식 찾기)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -664,7 +664,7 @@ async function scheduleVerb() {
   for (const line of x.lines || []) say(line);
 }
 // ---------- P364: atrium know ----------
-// atrium know "<물음>" [-k N] [--kind 종류] [--before 시각|커밋] [--self] | open <포인터> [--context n] | unit <PNNN> | build [--full] | --usage [--since 날짜|7d]
+// atrium know "<물음>" [-k N] [--kind 종류] [--before 시각|커밋] [--self] | unit <PNNN> | build [--full] | --usage [--since 날짜|7d]
 // 보드가 그대로 찍을 글(out)을 돌려준다(첫 줄에 돌려준 글자 수, --json이면 JSON 한 줄)
 async function knowVerb() {
   let k = null; const words = [];
@@ -678,7 +678,6 @@ async function knowVerb() {
     if (!targets.length) fail(T('knowNoQ'), 2);
     body = { action: 'route', targets };
   }
-  else if (filtered[0] === 'open' && filtered.length >= 2) body = { action: 'open', pointer: filtered.slice(1).join(' '), ...(flags.context != null ? { context: Number(flags.context) } : {}) };
   else if (filtered[0] === 'unit' && filtered.length === 2) body = { action: 'unit', unit: filtered[1] };
   else if (filtered[0] === 'build' && filtered.length === 1) body = { action: 'build', full: !!flags.full };
   else {

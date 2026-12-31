@@ -27,8 +27,8 @@ const t = makeT(TEXTS, 'docs');
 
 export const ATRIUM_DIR = '.atrium';
 export const DOCS_CONFIG = '.atrium/docs.json';
-// 판이 실행 중에 쓰는 로컬 폴더(.atrium/.gitignore가 git에서 뺀다). private/: 공개하지 못하는 옛 기록의 로컬 보관(사람 결정 2026-12-06). worktrees/: 비-Claude 고정 슬롯 풀
-export const RUNTIME_DIRS = ['records', 'briefs', 'progress', 'merge', 'private', 'worktrees'];
+// 판이 실행 중에 쓰는 로컬 폴더(.atrium/.gitignore가 git에서 뺀다). private/: 공개하지 못하는 옛 기록의 로컬 보관(사람 결정 2026-12-06). worktrees/: 비-Claude 고정 슬롯 풀. transcripts/: 헤드 세션 대화 자동 보존
+export const RUNTIME_DIRS = ['records', 'briefs', 'progress', 'merge', 'private', 'worktrees', 'transcripts'];
 export const TOPICS_DIR = 'topics';
 // 주제 정본의 꼴(.atrium/topics/<주제>.md): 1행 # 제목, 다음 비지 않은 줄 관할:, 절은 이 셋이 이 순서로.
 // 영어 판(atrium docs init, 화면 언어 en)을 위해 Scope:와 영어 세 절도 같은 꼴로 받는다(한 파일 안에서 섞지 않는다)
@@ -531,7 +531,7 @@ export function docRules(dir = ATRIUM_DIR, lang = 'ko') {
 }
 // 일 머리 셋째 줄 끝(일을 받는 쪽: 문서는 고치지 않고 보고만). lang: 일을 받는 세션의 언어
 // k21(#22 M22): topics = 배정 때 route()로 고른 관할 정본 경로들. 있으면 라우팅 문장 자리에 rule.workerCanon이 들어간다(없으면 글이 지금과 바이트 단위로 같다)
-export const workerTail = (dir = ATRIUM_DIR, lang = 'ko', topics = null) => t(lang, 'rule.workerTail', { dir, canon: topics && topics.length ? t(lang, 'rule.workerCanon', { topics }) : null });
+export const workerTail = (dir = ATRIUM_DIR, lang = 'ko', topics = null, { hasTopics = true } = {}) => t(lang, 'rule.workerTail', { dir, canon: topics && topics.length ? t(lang, 'rule.workerCanon', { topics }) : null, hasTopics });
 
 // K1: .atrium/을 만들고, 런타임 폴더만 git 밖에 둔다(.atrium/.gitignore). 정본 문서·설정(BRIEF·ARCH·PLAN·testing·topics/·log/·*.json)은 추적한다.
 // - .gitignore가 없으면 만들고, 있으면 빠진 줄만 더한다(사람이 적은 줄은 그대로). 줄은 /records/ 꼴로 묶는다(topics/ 아래 같은 이름 폴더를 빼지 않게).

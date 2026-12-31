@@ -6,6 +6,7 @@
 // en 값은 같은 뜻·같은 지시를 자연스러운 영어로 썼다. 하네스·오케스트레이션 안내문 조각은 줄바꿈·큰따옴표·홑따옴표 없이(Codex -c 값, 한 줄).
 // 판 안내문은 매 요청에 든다(P169). 글자 상한은 backend/test/text-limits.mjs(ko steps, en stepsEn), 바꾸면 verbs-notice.mjs BRIEF_LEDGER에 한 줄.
 import { makeT } from './index.mjs';
+import { langOf } from '../lang.mjs';
 
 const en = {
   recordRule: "Research, audit, proposal and handover results are not committed; attach them to done with `--record <file>` (docs keep only the current state, no dated decision logs)",
@@ -189,3 +190,28 @@ for (const d of [en, ko]) {
 // 동사 한 줄 뜻: ko에 없는 동사(merge 등)는 ko 알림이 계약의 does 첫 마디를 쓴다(P418 전과 같은 글). en은 모든 동사를 둔다(p418 시험)
 export const TEXTS = { en, ko };
 export const briefText = makeT(TEXTS, 'brief');
+
+// 워크스페이스에 .atrium/topics/*.md 정본이 없을 때 know 규칙을 뺀 판 안내문(10줄 유지). hasTopics가 참이면 기본 boardPrompt 그대로
+export function buildBoardPrompt(lang, { hasTopics = true } = {}) {
+  if (hasTopics) return briefText(lang, 'boardPrompt');
+  const d = TEXTS[langOf(lang)] || en;
+  return [
+    d.boardIntro.trimEnd(),
+    d.boardHandOff.trimEnd() + d.boardHandOffTail,
+    d.boardSendOnly,
+    d.boardNotices,
+    d.boardWorkers,
+    d.boardSleep + d.reviveRuleShort + ' ' + d.scheduleRule,
+    d.boardRelation + d.recordRule + '. ' + d.memoryRule + ' ' + d.peerRuleShort + d.boardRelationTail,
+    d.resumeRule,
+    d.boardMe,
+    d.boardAsk,
+  ].join('\n');
+}
+
+// 워크스페이스에 .atrium/topics/*.md 정본이 없을 때 know 규칙을 뺀 하네스 안내문(줄바꿈·따옴표 없는 한 줄). hasTopics가 참이면 기본 harnessPrompt 그대로
+export function buildHarnessPrompt(lang, { hasTopics = true } = {}) {
+  if (hasTopics) return briefText(lang, 'harnessPrompt');
+  const d = TEXTS[langOf(lang)] || en;
+  return [d.harnessHead, d.memoryRule, d.harnessRemote, d.reviveRuleShort, d.scheduleRulePlain, d.resumeRule, d.harnessAsk].join(' ');
+}

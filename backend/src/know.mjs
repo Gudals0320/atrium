@@ -169,20 +169,20 @@ export class KnowService {
   prebuildSoon(key, why) { return this.prebuild(key, why, { delayMs: PREBUILD_DELAY_MS }); }
 
   // ---------- 동사 ----------
-  // body: { action: search|open|unit|build|usage, q, k, kind, before, self, pointer, context, unit, full, json, since }. who: { session?, unit?, selfUnit?, workspace, task?, tree?, note? }(task: hintsOfTask)
+  // body: { action: search|unit|build|route|usage, q, k, kind, before, self, unit, full, json, since }. who: { session?, unit?, selfUnit?, workspace, task?, tree?, note? }(task: hintsOfTask)
   //   k18(#22 M2a·M2b): tree('worktree'|'main')는 route 기록에 남고, note는 route 출력 끝 한 줄이다
   async handle(body = {}, who = {}) {
     const action = body.action || 'search';
     const t0 = Date.now();
     const lang = who.lang || 'ko'; // P419
     if (action === 'usage') return this.usageVerb(body, lang);
-    if (!['search', 'open', 'unit', 'build', 'route'].includes(action)) throw kerr('bad_request', TK(lang, 'errWord', { action }));
+    if (!['search', 'unit', 'build', 'route'].includes(action)) throw kerr('bad_request', TK(lang, 'errWord', { action }));
     if (body.kind != null && body.kind !== '' && !KNOW_KINDS.includes(String(body.kind))) throw kerr('bad_request', TK(lang, 'errKind', { kinds: KNOW_KINDS.join('|') }));
     const ws = who.workspace;
-    const args = { lang: who.lang || 'ko', ctx: this.ctxOf(ws), deadlineAt: t0 + (this.firstWaitMs ?? FIRST_WAIT_MS), json: !!body.json, q: body.q, k: body.k, kind: body.kind || null, before: body.before || null, self: !!body.self, selfUnit: who.selfUnit || null, pointer: body.pointer, context: body.context, unit: body.unit, full: !!body.full, targets: body.targets, ...(action === 'route' && who.note ? { note: who.note } : {}) }; // k2: targets(route, --for). k18: note(주 체크아웃이 답함)
+    const args = { lang: who.lang || 'ko', ctx: this.ctxOf(ws), deadlineAt: t0 + (this.firstWaitMs ?? FIRST_WAIT_MS), json: !!body.json, q: body.q, k: body.k, kind: body.kind || null, before: body.before || null, self: !!body.self, selfUnit: who.selfUnit || null, unit: body.unit, full: !!body.full, targets: body.targets, ...(action === 'route' && who.note ? { note: who.note } : {}) }; // k2: targets(route, --for). k18: note(주 체크아웃이 답함)
     const rec = { t: new Date(t0).toISOString(), session: who.session ? { name: who.session.name, id: who.session.sessionId } : null, unit: who.unit || null, workspace: ws.key, cmd: action,
-      q: body.q ? redact(String(body.q)).slice(0, QUESTION_LOG_MAX) : action === 'route' ? redact((Array.isArray(body.targets) ? body.targets : [body.targets]).join(' ')).slice(0, QUESTION_LOG_MAX) : action === 'open' ? String(body.pointer || '') : action === 'unit' ? String(body.unit || '') : null,
-      opts: Object.fromEntries(Object.entries({ k: body.k, kind: body.kind, before: body.before, self: body.self, context: body.context, full: body.full, json: body.json }).filter(([, v]) => v != null && v !== '' && v !== false)),
+      q: body.q ? redact(String(body.q)).slice(0, QUESTION_LOG_MAX) : action === 'route' ? redact((Array.isArray(body.targets) ? body.targets : [body.targets]).join(' ')).slice(0, QUESTION_LOG_MAX) : action === 'unit' ? String(body.unit || '') : null,
+      opts: Object.fromEntries(Object.entries({ k: body.k, kind: body.kind, before: body.before, self: body.self, full: body.full, json: body.json }).filter(([, v]) => v != null && v !== '' && v !== false)),
       ...(who.task && who.task.file ? { hintFile: who.task.file } : {}), ...(action === 'route' ? { tree: who.tree || 'main' } : {}) }; // k18 M2a: 어느 트리가 답했나(M8 routesMain이 읽는다)
     const task = who.task || null;
     try {
@@ -327,13 +327,12 @@ export function sinceOf(s, lang = 'ko') {
   return t;
 }
 
-// 판 API(사람·창): know.query·know.open·know.unit·know.build·know.usage
+// 판 API(사람·창): know.query·know.unit·know.build·know.route·know.usage
 export function knowHandlers(b) {
   const ws = async (p) => { const w = await b.resolveWorkspace(p && p.workspace); const row = w && b.store.getWorkspace(w.key); if (!row || !row.root) throw kerr('not_found', TK(boardLangOfBackend(b), 'errUnknownWs')); /* P423: 사람 API는 판 언어 */ return { key: w.key, root: b.know.localRoot(row.root, boardLangOfBackend(b)) }; }; // k15
   const call = async (action, p = {}) => b.know.handle({ ...p, action }, { workspace: await ws(p) });
   return {
     'know.query': (p) => call('search', p),
-    'know.open': (p) => call('open', p),
     'know.unit': (p) => call('unit', p),
     'know.build': (p) => call('build', p),
     'know.route': (p) => call('route', p), // k2: --for

@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { codexHomeOf } from './codex-models.mjs';
-import { briefText } from './texts/brief.mjs'; // P418: 하네스 안내문은 언어별 사전(texts/brief.mjs harnessPrompt). 안에 드는 규칙: P360 되살리기, P364·P368 know, P396 예약
+import { briefText, buildHarnessPrompt } from './texts/brief.mjs'; // P418: 하네스 안내문은 언어별 사전(texts/brief.mjs harnessPrompt). 안에 드는 규칙: P360 되살리기, P364·P368 know, P396 예약
 import { langOf } from './lang.mjs';
 import { dshLaunchFiles } from './dsh.mjs';
 import { hasRiskyWord, dropRiskyWords } from './risky-words.mjs'; // P380: OmO 안내문에서 위험 낱말을 뺀다
@@ -20,7 +20,7 @@ import { hasRiskyWord, dropRiskyWords } from './risky-words.mjs'; // P380: OmO �
 //   P284·P286·P292·P295·P384 결정 카드·사용자 몫·하위 질문은 부모가
 export const HARNESS_PROMPTS = { en: briefText('en', 'harnessPrompt'), ko: briefText('ko', 'harnessPrompt') };
 export const HARNESS_PROMPT = HARNESS_PROMPTS.ko;
-export const harnessPrompt = (lang) => HARNESS_PROMPTS[langOf(lang)];
+export const harnessPrompt = (lang, opts) => (opts && opts.hasTopics === false ? buildHarnessPrompt(lang, opts) : HARNESS_PROMPTS[langOf(lang)]);
 
 // P299: Hermes 노력 수준(값은 hermes --help의 --reasoning LEVEL). 판의 노력 값(low·medium·high·xhigh·max)은 이름이 같고,
 //   흔한 다른 이름(off, min, x-high 등)은 맞춰 바꾼다. 받지 않는 값은 null(빼고 판 로그에 한 줄은 부르는 쪽이 쓴다).

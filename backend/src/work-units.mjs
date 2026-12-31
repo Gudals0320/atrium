@@ -18,7 +18,7 @@ import { keepClearPlan, isKeep } from './keep-worker.mjs'; // lean-workers: --ke
 import { UnitStops, launchArgsSuspect, badArgsText, turnErrorDetail } from './unit-stops.mjs'; // P181: 보고 없이 멈춤 알림
 import fs from 'node:fs';
 import path from 'node:path';
-import { checkRecordFiles, copyRecords, recordFolder, recordLines, recordBrief, mainCheckoutOf, readRecord, tempRoot, BRIEFS_DIR } from './records.mjs'; // P334: done --record. P510: 지시서 기록
+import { checkRecordFiles, copyRecords, formatDoneRecord, writeDoneRecord, recordFolder, recordLines, recordBrief, mainCheckoutOf, readRecord, tempRoot, BRIEFS_DIR } from './records.mjs'; // P334: done --record. P510: 지시서 기록. 2026-12-31: 모든 done 자동 기록(done.md)
 import { LaneWork } from './lane-work.mjs'; // P500: 레인 항목 ↔ 일 단위
 import { resumeCwdOf } from './home-wt.mjs'; // 진행 메모 자리: 세션의 제 워크트리
 import { canonDoneLines } from './land-plan.mjs'; // k15: done 알림의 관할 정본 줄
@@ -430,6 +430,40 @@ export class WorkUnits {
     this.b.log(`unit ${unit.id} records ${rec.files.length} → ${rec.dir}`);
     return rec;
   }
+  // 모든 워커 done 보고를 주 체크아웃 .atrium/records/<세션>-<일ID>/done.md에 자동 저장한다.
+  saveDoneRecord(caller, unit, { result, text, now = Date.now(), selfLand = null, existing = null } = {}) {
+    let main = null;
+    try { main = this.recordPlaces(caller).main; } catch { main = null; }
+    if (!main || !fs.existsSync(main)) return existing;
+    const landed = unit && unit.meta && unit.meta.landed ? unit.meta.landed : null;
+    const landWait = selfLand && selfLand.state === 'wait' ? selfLand.landWait : null;
+    const job = selfLand && selfLand.state === 'landed' ? selfLand.job : null;
+    const branch = (job && job.branch) || (landWait && landWait.branch) || (landed && landed.branch) || (caller && caller.git && caller.git.branch) || null;
+    const target = (job && job.target) || (landWait && landWait.target) || (landed && landed.target) || (unit && unit.meta && unit.meta.landTarget) || null;
+    const tip = (landWait && landWait.tip) || (landed && landed.tip) || null;
+    const session = this.nameOf(caller.sessionId);
+    const folder = recordFolder(session, unit.id);
+    const content = formatDoneRecord({
+      unitId: unit.id,
+      session,
+      result,
+      at: now,
+      branch,
+      target,
+      tip,
+      spec: unit.spec || '',
+      text,
+      attached: existing && Array.isArray(existing.files) ? existing.files : [],
+    });
+    try {
+      const rec = writeDoneRecord(main, folder, content, { now, existing });
+      this.b.log(`unit ${unit.id} done.md → ${rec.dir}`);
+      return rec;
+    } catch (e) {
+      this.b.log(`unit ${unit.id} done.md write failed: ${e.message}`);
+      return existing;
+    }
+  }
   // P334: 창 요약의 기록(그 세션이 맡아 기록을 남긴 마지막 일). 판이 다시 떠도 표에서 읽는다
   recordsOf(sessionId) {
     if (!this.recCache) this.recCache = new Map();
@@ -459,12 +493,17 @@ export class WorkUnits {
     const none = selfLand && selfLand.none ? selfLand.none : null; // 착지와 상관없는 done의 까닭(사람이 맡긴 착지면 카드에 싣는다)
     if (none || result !== 'ok') selfLand = null;
     const now = Date.now();
+    // 모든 워커 atrium done 보고를 주 체크아웃 .atrium/records/<세션>-<일ID>/done.md로 자동 저장한다(2026-12-31 사용자 결정).
+    // 주 체크아웃이 없거나 디스크 쓰기가 실패해도 일 닫기는 막지 않고 로그만 남긴다.
+    // attached(--record)만 부모 done 알림 줄과 done 응답 records에 싣고, work_units.records와 카드 기록 캐시에는 done.md까지 모두 반영한다.
+    const attached = records;
+    const allRecords = this.saveDoneRecord(caller, unit, { result, text, now, selfLand, existing: attached });
     st.updateTry(tr.id, { result, doneText: text, endedAt: now });
     if (this.stops) { this.stops.clearBgStallTimer(caller.sessionId); this.stops.bgStallSent.delete(caller.sessionId); }
     const canon = result === 'ok' && selfLand ? selfLand.canon || null : null; // k17(M3e): 이번 변경의 관할 정본을 단위 meta에(기다림·다시 대기열·측정이 읽는다). lander가 센 값
-    st.updateUnit(unit.id, { status: result === 'failed' ? 'failed' : 'done', closedAt: now, ...(records ? { records } : {}), ...(canon ? { meta: { ...(unit.meta || {}), canon } } : {}) });
-    const recLines = recordLines(records, this.langOfId(unit.from)); // P334: 위 세션이 받는 글 끝 "기록 <경로>". P423: 그 세션의 언어
-    if (records) { if (!this.recCache) this.recCache = new Map(); this.recCache.set(caller.sessionId, recordBrief(unit.id, records)); }
+    st.updateUnit(unit.id, { status: result === 'failed' ? 'failed' : 'done', closedAt: now, ...(allRecords ? { records: allRecords } : {}), ...(canon ? { meta: { ...(unit.meta || {}), canon } } : {}) });
+    const recLines = recordLines(attached, this.langOfId(unit.from)); // P334: 위 세션이 받는 글 끝 "기록 <경로>". P423: 그 세션의 언어
+    if (allRecords) { if (!this.recCache) this.recCache = new Map(); this.recCache.set(caller.sessionId, recordBrief(unit.id, allRecords)); }
     const parent = b.sessions.get(unit.from) || null;
     // delivery-fu 2: 늦은 보고(앞 일을 닫았다: 다음 일은 열린 채) 또는 애매(지금 일을 닫았다: 앞 일도 열려 있다)를 받는 부모에게 한 줄
     const isLate = !!late && late.kind === 'late' && tr.id === late.prev.id;
@@ -493,13 +532,14 @@ export class WorkUnits {
     // 연결 기록: 위 → 하위 선에 보고(답)로
     const l = parent && unit.from !== unit.to ? (st.linkByPair(unit.from, unit.to) || null) : null;
     if (l && !l.removedAt) b.linkEvent(l, 'reply', text, { via: 'atrium', verb: 'done', result, unitId: unit.id, claimedBy, ...(noticeDeliveryId ? { deliveryId: noticeDeliveryId } : {}) });
-    st.addEvent(caller.sessionId, 'unit_done', { unitId: unit.id, tryId: tr.id, result, chars: text.length, claimedBy, noticeDeliveryId, ...(records ? { records: records.files.length } : {}) });
-    if (records && b.broadcastSession) try { b.broadcastSession(caller, { cause: 'records' }); } catch {} // P334: 카드의 기록 단추
+    st.addEvent(caller.sessionId, 'unit_done', { unitId: unit.id, tryId: tr.id, result, chars: text.length, claimedBy, noticeDeliveryId, ...(allRecords ? { records: allRecords.files.length } : {}) });
     b.log(`unit ${unit.id} done ${result} by ${caller.name} → ${parent ? parent.name : '(closed)'} via ${claimedBy}`);
     if (this.branch && this.branch.news) this.branch.news.onDone(caller, unit, result, text); // P204: 동료 소식에 done 한 줄
     this.laneTouch(unit.id); // P500: 보고됨·병합됨(착지)·실패
     const next = this.pump(caller.sessionId);
-    return { unit: unit.id, result, parent: this.nameOf(unit.from), parentOpen: !!parent, claimedBy, next: next ? { unit: next.tryRow.unitId } : null, ...(lateOut ? { late: lateOut } : {}), queued: st.queuedUnitsOf(caller.sessionId).length, ...(records ? { records: { dir: records.dir, files: records.files } } : {}), ...(selfLand ? { land: selfLand.state } : {}) };
+    // broadcastSession은 pump 뒤에 호출해야 onSession이 줄 선 다음 일을 먼저 꺼내 next가 null이 되는 현상을 막는다.
+    if (allRecords && b.broadcastSession) try { b.broadcastSession(caller, { cause: 'records' }); } catch {} // P334: 카드의 기록 단추
+    return { unit: unit.id, result, parent: this.nameOf(unit.from), parentOpen: !!parent, claimedBy, next: next ? { unit: next.tryRow.unitId } : null, ...(lateOut ? { late: lateOut } : {}), queued: st.queuedUnitsOf(caller.sessionId).length, ...(attached ? { records: { dir: attached.dir, files: attached.files } } : {}), ...(selfLand ? { land: selfLand.state } : {}) };
   }
 
   // ---------- atrium item | items ----------

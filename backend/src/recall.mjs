@@ -889,7 +889,7 @@ export class Recall {
       if (Object.keys(env).length) extra.env = { ...env, ...(extra.env || {}) };
       settingsPath = writeSessionSettings({ file: path.join(cfg.sessionsDir, `${id}.json`), hookUrl: b.hookUrl, token: hookToken, sessionId: id, timeoutSec: cfg.hookTimeoutSec, ...extra });
       trust = predictTrust(cwd, cfg.claudeJson);
-      const launch = { sessionId: id, settingsPath, permissionMode, model: spec.model || null, effort: spec.effort || null, extraArgs: spec.extraArgs || [], ...(typeof b.pluginFor === 'function' ? b.pluginFor({ lang }) : b.plugin) }; // P418: 그 세션 언어의 플러그인
+      const launch = { sessionId: id, settingsPath, permissionMode, model: spec.model || null, effort: spec.effort || null, extraArgs: spec.extraArgs || [], ...(typeof b.pluginFor === 'function' ? b.pluginFor({ lang, cwd, workspaceKey: ws.key, wsRoot: ws.root }) : b.plugin) }; // P418: 그 세션 언어의 플러그인
       args = spec.resume ? buildResumeArgs(spec.resumeModel ? { ...launch, model: spec.resumeModel.model, effort: spec.resumeModel.effort } : launch) : buildStartArgs(launch); // P227: 이어 갈 때는 그 대화의 마지막 모델
       resumeArgv = buildResumeArgv({ claudeCommand: cfg.claudeCommand, startCommand: spec.startCommand || '', ...launch }); // P97: 실행 명령
     } else if (!shell) args = (spec.args || []).map(String);
