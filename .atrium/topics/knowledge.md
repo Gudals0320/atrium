@@ -1,5 +1,5 @@
 # 지식 체계(.atrium/ 정본·찾기·공개 경계)
-관할: 정본, 주제 정본, 작업 지식 찾기, 공개 경계, `backend/src/doc-check.mjs`, `backend/src/doc-watch.mjs`, `backend/src/know-*.mjs`, `backend/src/store-know.mjs`, `backend/src/texts/know.mjs`, `scripts/check-public.mjs`, `.atrium/**`, `backend/src/know.mjs`, `backend/src/texts/brief.mjs`, `backend/src/for-targets.mjs`
+관할: 정본, 주제 정본, 작업 지식 찾기, 공개 경계, `backend/src/doc-check.mjs`, `backend/src/doc-watch.mjs`, `backend/src/know-*.mjs`, `backend/src/store-know.mjs`, `backend/src/texts/know.mjs`, `scripts/check-public.mjs`, `.atrium/**`, `backend/src/know.mjs`, `backend/src/texts/brief.mjs`, `backend/src/for-targets.mjs`, `backend/src/head-transcript.mjs`
 
 ## 지금 기준
 - 판이 만들고 점검하는 문서·설정은 워크스페이스 뿌리 `.atrium/` 하나에 있다. 자리는 고정(`ATRIUM_DIR`)이고 docs.json의 `dir`은 따르지 않는다 [`backend/src/doc-check.mjs`].
