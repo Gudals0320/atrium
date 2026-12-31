@@ -137,8 +137,8 @@ export function joinArgs(args = []) {
     return x.includes("'") ? `"${x.replace(/(["\\])/g, '\\$1')}"` : `'${x}'`;
   }).join(' ');
 }
-// 승인 방식 기본값. AGY는 auto(--settings permissions.allow로 atrium·자주 쓰는 명령 자동 승인), 나머지는 manual
-export const defaultPermission = (harness) => (harness === 'agy' ? 'auto' : 'manual');
+// P205: 승인 방식 기본값. AGY는 권한 생략(YOLO, auto를 직접 고른 런처는 --settings permissions.allow로 자주 쓰는 명령 자동 승인), 나머지는 manual
+export const defaultPermission = (harness) => (harness === 'agy' ? 'bypassPermissions' : 'manual');
 
 // 환경 변수: { 이름: 값 } 또는 "이름=값" 줄 글. 이름 검사, 판이 쓰는 이름 거부, 값은 한 줄
 export function normalizeEnv(v) {

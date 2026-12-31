@@ -16,17 +16,17 @@ function makeBranch(launchers = []) {
   return br;
 }
 
-test('otherKindPlan: AGY inherit-harness는 승인 인자가 없으면 --mode auto를 붙이고, 있으면 그대로 따른다', () => {
+test('otherKindPlan: AGY inherit-harness는 승인 인자가 없으면 --dangerously-skip-permissions를 붙이고, 있으면 그대로 따른다', () => {
   const baseDef = { id: 'a1', name: 'AGY', harness: 'agy', model: 'gemini-4-neon-medium', effort: '', permissionMode: 'manual', args: '' };
 
-  // 부모 인자가 비어 있으면 기본 --mode auto를 붙인다(--settings permissions.allow로 atrium·자주 쓰는 명령 통과)
+  // 부모 인자가 비어 있으면 기본 --dangerously-skip-permissions를 붙인다
   const empty = otherKindPlan({
     route: { type: 'inherit-harness', kind: 'agy', launcherDef: { ...baseDef, args: '' } },
     permissionMode: 'manual',
     lists: { items: [baseDef], favorites: ['a1'] },
   });
-  assert.deepEqual(empty.args, ['--mode', 'auto']);
-  assert.equal(empty.record.approvalFrom, 'agy-auto');
+  assert.deepEqual(empty.args, ['--dangerously-skip-permissions']);
+  assert.equal(empty.record.approvalFrom, 'agy-bypass');
 
   // 부모 인자에 --mode plan이 이미 있으면 보존하고 권한 생략을 덧붙이지 않는다
   const withMode = otherKindPlan({

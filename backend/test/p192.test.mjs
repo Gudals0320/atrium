@@ -89,7 +89,7 @@ test('P192 호출자: AGY는 모델·노력 수준·승인 방식·추가 인자
   assert.deepEqual(resolveLauncher(m).args, ['--effort', 'max', '--mode', 'auto']);
   // manual·빈 노력은 아무것도 붙이지 않는다. P205: 승인 방식을 비우면 AGY 기본은 권한 생략
   assert.deepEqual(resolveLauncher(normalizeLauncher({ name: 'AGY', harness: 'agy', permissionMode: 'manual' })).args, []);
-  assert.deepEqual(resolveLauncher(normalizeLauncher({ name: 'AGY', harness: 'agy' })).args, ['--mode', 'auto']);
+  assert.deepEqual(resolveLauncher(normalizeLauncher({ name: 'AGY', harness: 'agy' })).args, ['--dangerously-skip-permissions']);
   assert.deepEqual(harnessOptionArgs('codex', { effort: 'high', permissionMode: 'plan' }), ['-c', 'model_reasoning_effort="high"'], 'P330: Codex도 계약 표대로(plan은 덧붙이지 않음)');
   assert.deepEqual(harnessOptionArgs('dsh', { effort: 'high', permissionMode: 'bypassPermissions' }), [], '받지 않는 하네스는 그대로');
   // codex 호출자: 빈 노력·manual 승인은 덧붙이지 않는다(P330: 칸이 생겼다)
@@ -97,22 +97,22 @@ test('P192 호출자: AGY는 모델·노력 수준·승인 방식·추가 인자
   assert.deepEqual(c.args, ['--search']); assert.equal(c.permissionMode, 'manual');
 });
 
-test('P192 다른 종류 하위(atrium child --kind agy): 레일의 AGY 호출자를 바탕으로, 기본 --mode auto', () => {
+test('P192 다른 종류 하위(atrium child --kind agy): 레일의 AGY 호출자를 바탕으로, 기본 --dangerously-skip-permissions', () => {
   const lists = { items: [{ id: 'a1', name: 'AGY', harness: 'agy', model: 'gemini-3.8-flash-medium', effort: '', permissionMode: 'manual', args: '' }], favorites: ['a1'] };
   const p = otherKindPlan({ route: { type: 'kind', kind: 'agy' }, permissionMode: 'bypassPermissions', lists });
   assert.equal(p.model, 'gemini-3.8-flash-medium');
-  assert.deepEqual(p.args, ['--mode', 'auto']);
-  assert.equal(p.record.approvalFrom, 'agy-auto');
+  assert.deepEqual(p.args, ['--dangerously-skip-permissions']);
+  assert.equal(p.record.approvalFrom, 'agy-bypass');
   const q = otherKindPlan({ route: { type: 'kind', kind: 'agy' }, permissionMode: 'manual', lists });
-  assert.deepEqual(q.args, ['--mode', 'auto']); assert.equal(q.record.approvalFrom, 'agy-auto');
-  for (const mode of ['plan', 'acceptEdits', 'auto', 'dontAsk']) assert.deepEqual(otherKindPlan({ route: { type: 'kind', kind: 'agy' }, permissionMode: mode, lists }).args, ['--mode', 'auto'], mode);
+  assert.deepEqual(q.args, ['--dangerously-skip-permissions']); assert.equal(q.record.approvalFrom, 'agy-bypass');
+  for (const mode of ['plan', 'acceptEdits', 'auto', 'dontAsk']) assert.deepEqual(otherKindPlan({ route: { type: 'kind', kind: 'agy' }, permissionMode: mode, lists }).args, ['--dangerously-skip-permissions'], mode);
   // 호출자 추가 인자에 AGY 승인 인자가 있으면 그것을 따른다
   const own = otherKindPlan({ route: { type: 'kind', kind: 'agy' }, permissionMode: 'bypassPermissions', lists: { ...lists, items: [{ ...lists.items[0], args: '--mode plan' }] } });
   assert.deepEqual(own.args, ['--mode', 'plan']); assert.equal(own.record.approvalFrom, 'launcher');
   // 다른 종류(codex)는 그대로 부모 권한 모드를 옮긴다
   assert.deepEqual(otherKindPlan({ route: { type: 'kind', kind: 'codex' }, permissionMode: 'manual', lists: { items: [], favorites: [] } }).args, []);
   // 부모의 승인 인자가 붙으면 호출자 칸(manual)은 그 위에 붙지 않는다
-  assert.deepEqual(resolveLauncher({ ...lists.items[0], args: p.args.join(' ') }, { permissionMode: 'bypassPermissions' }).args, ['--mode', 'auto']);
+  assert.deepEqual(resolveLauncher({ ...lists.items[0], args: p.args.join(' ') }, { permissionMode: 'bypassPermissions' }).args, ['--dangerously-skip-permissions']);
 });
 
 test('P192 명령줄 붙여 넣기: agy 줄은 agy 하네스(모델은 추가 인자), 판이 정하는 인자는 뺀다', () => {
