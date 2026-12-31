@@ -300,7 +300,7 @@ test('P211 AGY --settings: 판의 상태 줄 명령을 더한다. 사용자 명�
   fs.writeFileSync(agyUser, JSON.stringify({ statusLine: { type: 'command', command: 'agy-line', enabled: true } }));
   assert.ok(settingsOf(agySettingsArgs([], AGY_BOARD_SETTINGS, undefined, fn)).statusLine.command.includes(Buffer.from('agy-line').toString('base64')));
   // statusLine 함수가 없으면 P203 그대로
-  assert.deepEqual(settingsOf(agySettingsArgs([])), { altScreenMode: 'always' });
+  assert.deepEqual(settingsOf(agySettingsArgs([])), AGY_BOARD_SETTINGS);
   // 어댑터가 ctx.statusLine을 넘긴다
   const built = ADAPTERS.agy.build({ model: 'm', launcherArgs: [], statusLine: fn });
   assert.equal(settingsOf(built.args).statusLine.type, 'command');

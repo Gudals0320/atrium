@@ -164,10 +164,9 @@ export const ADAPTERS = {
     mustRePass: ['instructions'], // --add-dir은 그 세션에만 든다. 이어 갈 때도 다시 준다
     reserved: { flags: ['--conversation', '-c', '--continue', '-p', '--print', '--prompt', '-i', '--prompt-interactive', '--input-format', '--output-format', '--json-schema', '--print-timeout', '--remote-agent', '--new-project'] },
     modelArgs: (m, args = []) => ['--model', agyModelArg(m, args)], // P330: 노력 인자가 있으면 단계 없는 이름
-    // atrium 명령과 승인(P192 개발용 판 시험, 1.5.9): AGY Auto 모드(이 PC 사용자 기본)는 명령을 터미널 샌드박스에서 먼저 돌리는데, 샌드박스는
-    //   판 데이터 폴더의 bin/·sessions/와 127.0.0.1 연결을 막는다. 그래서 atrium은 샌드박스 밖에서만 되고, 그때 AGY가 사람에게 묻는다(판은 waiting,
-    //   하위면 상위에 needs_human). accept-edits도 묻는다. 묻지 않고 되는 것은 --dangerously-skip-permissions(판의 dontAsk·bypassPermissions)뿐이다.
-    //   --settings의 permissions.allow는 명령 글 전체가 같을 때만 먹어(command(mkdir)·command(mkdir *)·command(node -e)는 안 먹음) atrium 허용 목록으로 쓸 수 없다
+    // atrium 명령과 승인(2026-12-31 AGY 1.6.6 실측): --mode auto + --settings permissions.allow의 command(접두사) 규칙이
+    //   샌드박스 밖 명령도 묻지 않고 통과시킨다(개인 계정에서 unsandboxed(...)는 무시되므로 command(...)만 쓴다).
+    //   그래서 판은 기본 승인 방식을 auto로 두고, --settings permissions.allow에 atrium과 자주 쓰는 명령(mtask 제외)을 기본 포함한다.
     build(ctx) {
       const resumed = !!(ctx.resume && ctx.harnessSessionId);
       const files = [];
@@ -270,10 +269,23 @@ export const AGY_APPROVAL = {
   manual: [], plan: ['--mode', 'plan'], acceptEdits: ['--mode', 'accept-edits'], auto: ['--mode', 'auto'],
   dontAsk: ['--dangerously-skip-permissions'], bypassPermissions: ['--dangerously-skip-permissions'],
 };
-// P203: 판이 AGY에 주는 그 세션만의 설정(--settings, 저장되지 않는다). altScreenMode always: AGY 1.5.x 기본(인라인)은 대체 화면을 쓰지 않아
-//   지난 대화가 터미널 기록으로 밀려 나가는데, 에이전트 노드는 판 안 기록이 없어(scrollback 0) 휠로 볼 수 없다. 대체 화면이면 AGY가 지난 대화를 스스로 굴린다
-export const AGY_BOARD_SETTINGS = Object.freeze({ altScreenMode: 'always' });
+// 판이 AGY 세션(--mode auto 포함)에 기본으로 자동 승인하는 명령(mtask 구버전 제외, AGY 1.6.6 command(접두사) 실측)
+export const AGY_BOARD_ALLOW = Object.freeze([
+  'command(atrium)',
+  'command(git)',
+  'command(npm)',
+  'command(node)',
+  'command(pnpm)',
+  'command(gh)',
+  'command(python)',
+]);
+// P203: 판이 AGY에 주는 그 세션만의 설정(--settings, 저장되지 않는다). altScreenMode always(대체 화면) + permissions.allow(판·자주 쓰는 명령 자동 승인)
+export const AGY_BOARD_SETTINGS = Object.freeze({
+  altScreenMode: 'always',
+  permissions: Object.freeze({ allow: AGY_BOARD_ALLOW }),
+});
 // 호출자 추가 인자의 --settings(글 JSON 또는 파일 경로, --settings=값도)를 판의 것과 하나로 합친다. 같은 키는 사용자 값이 이긴다.
+// permissions는 얕게 덮어쓰지 않고 allow 배열을 합집합으로 병합하며, 사용자의 ask·deny 등은 그대로 둔다(AGY 우선순위 Deny > Ask > Allow).
 // 사용자 값을 읽지 못하면(JSON 객체가 아님, 파일 없음) 사용자 인자를 그대로 두고 판의 것은 넣지 않는다(AGY가 그 값을 판정한다)
 // P211: statusLine(사용자 statusLine | null → 판의 statusLine | null, usage.mjs agyStatusLine)이 있으면 statusLine 키만은 사용자 값이 이기지 않고
 //   판의 상태 줄 명령이 사용자 명령을 이어 부르게 합친다(사용자가 enabled false로 껐으면 사용자 값 그대로)
@@ -286,12 +298,22 @@ export function agySettingsArgs(args = [], board = AGY_BOARD_SETTINGS, readFile 
     if (a.startsWith('--settings=')) { user.push(a.slice('--settings='.length)); continue; }
     rest.push(args[i]);
   }
+  const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
   let merged = { ...board };
+  if (isObj(board.permissions)) merged.permissions = { ...board.permissions, ...(Array.isArray(board.permissions.allow) ? { allow: [...board.permissions.allow] } : {}) };
   for (const v of user) {
     let o = null;
     try { o = JSON.parse(v.trim().startsWith('{') ? v : readFile(v)); } catch {}
-    if (!o || typeof o !== 'object' || Array.isArray(o)) return [...args];
+    if (!isObj(o)) return [...args];
+    const prevPerm = isObj(merged.permissions) ? merged.permissions : null;
     merged = { ...merged, ...o };
+    if (prevPerm && isObj(o.permissions)) {
+      const baseAllow = Array.isArray(prevPerm.allow) ? prevPerm.allow : [];
+      const userAllow = Array.isArray(o.permissions.allow) ? o.permissions.allow : [];
+      merged.permissions = { ...prevPerm, ...o.permissions, ...(baseAllow.length || userAllow.length ? { allow: [...new Set([...baseAllow, ...userAllow])] } : {}) };
+    } else if (prevPerm && 'permissions' in o) {
+      merged.permissions = prevPerm;
+    }
   }
   if (typeof statusLine === 'function') {
     const u = merged.statusLine && typeof merged.statusLine === 'object' && !Array.isArray(merged.statusLine) ? merged.statusLine : null;

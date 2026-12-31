@@ -2325,7 +2325,7 @@ export default {
     commitFail: '{name}: git init ran, but the first commit failed: {error}. Worktrees need a first commit.',
   },
   agySandbox: { // P203
-    note: 'The Antigravity sandbox blocks board commands (atrium). To hand it work from the board, choose a skip-permissions mode (dontAsk, bypassPermissions).',
+    note: 'The Antigravity sandbox blocks board commands (atrium). To hand it work from the board, choose auto (default) or a skip-permissions mode (dontAsk, bypassPermissions).',
   },
   launcherEffort: { // P205: 호출자 틀의 노력 수준 빈 값(하네스 이름)
     harnessDefault: '{harness} default',

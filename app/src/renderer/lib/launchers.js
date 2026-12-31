@@ -158,19 +158,19 @@ export function popoverAt(rect, { w = 300, h = 96, vw = 1280, vh = 800 } = {}) {
   return { left, top, arrow: Math.max(10, Math.min(h - 16, rect.top + rect.height / 2 - top - 5)) };
 }
 
-// P203: AGY 승인 방식 안내. 권한 생략(dontAsk·bypassPermissions)이 아니면 AGY 터미널 샌드박스가 판 데이터 폴더와 127.0.0.1을 막아
-// atrium 명령(판에서 일 맡기기·보고)이 매번 사람에게 묻는다(P192 시험). manual은 AGY 기본 모드(Auto일 수 있다)로 돈다
-const AGY_SANDBOX_MODES = new Set(['manual', 'acceptEdits', 'plan', 'auto']);
+// P203: AGY 승인 방식 안내. auto(판 --settings permissions.allow로 atrium 통과)나 권한 생략(dontAsk·bypassPermissions)이 아니면
+// atrium 명령이 매번 사람에게 묻는다. manual은 AGY 기본 모드로 돈다
+const AGY_SANDBOX_MODES = new Set(['manual', 'acceptEdits', 'plan']);
 export function agySandboxNote(harnesses, id, mode) {
   const h = (harnesses || []).find((x) => x.id === id);
   const kind = (h && h.kind) || id;
   return kind === 'agy' && AGY_SANDBOX_MODES.has(mode || 'manual');
 }
 
-// P205: 승인 방식 기본값. AGY는 권한 생략(샌드박스가 판 명령 atrium을 막는다), 나머지는 manual(백엔드 launchers.mjs defaultPermission과 같다)
+// 승인 방식 기본값. AGY는 auto(--settings permissions.allow로 자주 쓰는 명령 자동 승인), 나머지는 manual(백엔드 launchers.mjs defaultPermission과 같다)
 export function defaultPermission(harnesses, id) {
   const h = (harnesses || []).find((x) => x.id === id);
-  return ((h && h.kind) || id) === 'agy' ? 'bypassPermissions' : 'manual';
+  return ((h && h.kind) || id) === 'agy' ? 'auto' : 'manual';
 }
 // P205: 틀에서 하네스를 바꿀 때. 새 호출자이고 승인 방식이 앞 하네스의 기본값 그대로면 새 하네스의 기본값으로 바꾼다(사람이 고른 값은 둔다)
 export function withHarness(d, harness, harnesses) {

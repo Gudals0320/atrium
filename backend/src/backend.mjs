@@ -2419,7 +2419,7 @@ export class Backend {
     // P33: 띄울 값은 호출자(launchers.mjs)가 정한다. 함께 준 값(모델 등)이 호출자 값을 덮는다. 호출자 없이 부르면 준 값만 쓴다(atrium child, CLI --kind)
     const plan = spawnPlanOf(this, p);
     // P185: 사람이 승인 방식을 주고 띄우는 다른 종류(atrium spawn --kind codex --mode bypassPermissions)는 그 방식을 하네스의 승인 인자로 옮긴다
-    //   런처 없이 kind: 'agy'로 띄울 때도 AGY 기본 승인 방식(bypassPermissions → --dangerously-skip-permissions)을 붙여 샌드박스가 판 명령을 막지 않게 한다
+    //   런처 없이 kind: 'agy'로 띄울 때도 AGY 기본 승인 방식(auto → --mode auto)을 붙여 판 --settings 허용 명령이 묻지 않고 돌게 한다
     const effMode = p.permissionMode || (!p.launcher && !p.launcherDef && plan.kind === 'agy' ? defaultPermission('agy') : null);
     if (effMode && !p.branch && plan.kind !== 'claude' && plan.kind !== SHELL) {
       const ap = approvalArgsOf(plan.kind, String(effMode), (plan.args || []).map(String), plan.startCommand || ''); // P330: omh는 승인 인자를 받지 않는다

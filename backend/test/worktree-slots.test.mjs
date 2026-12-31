@@ -365,10 +365,10 @@ test('병렬 슬롯 재사용·미주차 슬롯 보호·worktreeRoot 슬롯 치�
 });
 
 test('일반 슬롯 워커 child-kill 즉시 주차·worktree.discard 슬롯 보존·AGY bare spawn 권한 기본값', async () => {
-  // 1) 런처 없이 kind: 'agy'로 띄울 때 기본 권한 모드는 bypassPermissions다
+  // 1) 런처 없이 kind: 'agy'로 띄울 때 기본 권한 모드는 auto다
   const agyPlan = spawnPlanOf({}, { kind: 'agy' });
-  assert.equal(agyPlan.permissionMode, 'bypassPermissions');
-  assert.equal(spawnPlanOf({}, { kind: 'agy', permissionMode: 'auto' }).permissionMode, 'auto');
+  assert.equal(agyPlan.permissionMode, 'auto');
+  assert.equal(spawnPlanOf({}, { kind: 'agy', permissionMode: 'bypassPermissions' }).permissionMode, 'bypassPermissions');
   assert.equal(spawnPlanOf({}, { kind: 'claude' }).permissionMode, 'manual');
 
   // 2) 일반(non-keep) AGY 슬롯 워커를 child-kill로 닫으면 30분 유예 없이 즉시 detached 주차돼 다음 워커가 wt-1을 재사용한다

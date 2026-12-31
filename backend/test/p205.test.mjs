@@ -32,21 +32,21 @@ test('P205 시험 임시 뿌리: 실행마다 하나 만들고, 그 뿌리만 �
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
 
-test('P205 AGY 승인 방식 기본값: 비우면 권한 생략, 다른 하네스는 manual. 사람이 고른 값은 그대로', () => {
-  assert.equal(defaultPermission('agy'), 'bypassPermissions');
+test('P205 AGY 승인 방식 기본값: 비우면 auto, 다른 하네스는 manual. 사람이 고른 값은 그대로', () => {
+  assert.equal(defaultPermission('agy'), 'auto');
   assert.equal(defaultPermission('claude'), 'manual');
-  assert.equal(normalizeLauncher({ name: 'A', harness: 'agy' }).permissionMode, 'bypassPermissions');
-  assert.equal(normalizeLauncher({ name: 'A', harness: 'agy', permissionMode: '' }).permissionMode, 'bypassPermissions');
+  assert.equal(normalizeLauncher({ name: 'A', harness: 'agy' }).permissionMode, 'auto');
+  assert.equal(normalizeLauncher({ name: 'A', harness: 'agy', permissionMode: '' }).permissionMode, 'auto');
   assert.equal(normalizeLauncher({ name: 'A', harness: 'agy', permissionMode: 'manual' }).permissionMode, 'manual');
   assert.equal(normalizeLauncher({ name: 'C', harness: 'claude' }).permissionMode, 'manual');
   assert.equal(normalizeLauncher({ name: 'X', harness: 'pi' }).permissionMode, '', '승인 칸이 없는 하네스는 비운다'); // P330: Codex는 승인 칸이 생겼다(pi는 승인 체계가 없다)
   assert.equal(normalizeLauncher({ name: 'X', harness: 'codex' }).permissionMode, 'manual', 'Codex 기본 승인은 manual(덧붙이지 않음)');
-  // 승인 방식이 빈 옛 AGY 호출자를 풀면 권한 생략 인자
+  // 승인 방식이 빈 옛 AGY 호출자를 풀면 auto 인자
   const r = resolveLauncher({ id: 'a', name: 'A', harness: 'agy', model: '', effort: '', permissionMode: '', args: '' });
-  assert.equal(r.permissionMode, 'bypassPermissions'); assert.deepEqual(r.args, ['--dangerously-skip-permissions']);
-  // 붙여 넣은 agy 줄(승인 인자 없음)도 새 호출자라 권한 생략
+  assert.equal(r.permissionMode, 'auto'); assert.deepEqual(r.args, ['--mode', 'auto']);
+  // 붙여 넣은 agy 줄(승인 인자 없음)도 새 호출자라 auto
   const p = parseCommandLine('agy --model gemini-3.8-flash-low', { kinds: ['claude', 'codex', 'agy'] });
-  assert.equal(normalizeLauncher({ ...p.launcher, name: 'P' }).permissionMode, 'bypassPermissions');
+  assert.equal(normalizeLauncher({ ...p.launcher, name: 'P' }).permissionMode, 'auto');
 });
 
 test('P205 AGY 승인 옮기기: manual인 AGY 호출자만 한 번 권한 생략으로, 표시를 남기고 두 번째는 하지 않는다. 다른 하네스는 그대로', () => {
@@ -77,18 +77,18 @@ test('P205 AGY 승인 옮기기: manual인 AGY 호출자만 한 번 권한 생�
   } finally { store.close?.(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('P205 atrium child --kind agy: 부모 권한 모드가 무엇이든 권한 생략, 호출자 인자의 AGY 승인 인자는 따른다', () => {
+test('P205 atrium child --kind agy: 부모 권한 모드가 무엇이든 기본 auto, 호출자 인자의 AGY 승인 인자는 따른다', () => {
   const L = (x = {}) => ({ items: [{ id: 'a1', name: 'AGY', harness: 'agy', model: '', effort: '', permissionMode: 'manual', args: '', ...x }], favorites: ['a1'] });
   for (const mode of ['manual', 'plan', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions']) {
     const p = otherKindPlan({ route: { type: 'kind', kind: 'agy' }, permissionMode: mode, lists: L() });
-    assert.deepEqual(p.args, ['--dangerously-skip-permissions'], mode);
+    assert.deepEqual(p.args, ['--mode', 'auto'], mode);
     assert.equal(p.record.parentPermissionMode, mode);
   }
   const own = otherKindPlan({ route: { type: 'kind', kind: 'agy' }, permissionMode: 'manual', lists: L({ args: '--mode accept-edits' }) });
   assert.deepEqual(own.args, ['--mode', 'accept-edits']); assert.equal(own.record.approvalFrom, 'launcher');
   // 이름으로 고른 AGY 호출자(route launcher)도 같다
   const byName = otherKindPlan({ route: { type: 'launcher', kind: 'agy', launcher: L().items[0] }, permissionMode: 'plan', lists: L() });
-  assert.deepEqual(byName.args, ['--dangerously-skip-permissions']);
+  assert.deepEqual(byName.args, ['--mode', 'auto']);
   // AGY 부모가 종류 없이 부른 하위는 부모의 하네스 인자를 그대로(따로 붙이지 않는다)
   const inh = otherKindPlan({ route: { type: 'inherit-harness', kind: 'agy', launcherDef: { ...L().items[0], args: '--mode plan' } }, permissionMode: 'manual', lists: L() });
   assert.deepEqual(inh.args, ['--mode', 'plan']);

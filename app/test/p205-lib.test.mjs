@@ -7,17 +7,17 @@ import ko from '../src/renderer/locales/ko.js';
 
 const H = [{ id: 'claude', kind: 'claude', label: 'Claude Code' }, { id: 'agy', kind: 'agy', label: 'Antigravity' }, { id: 'codex', kind: 'codex', label: 'Codex' }];
 
-test('P205 승인 방식 기본값: AGY는 권한 생략, 나머지는 manual(하네스 목록을 받기 전에도 id로)', () => {
-  assert.equal(defaultPermission(H, 'agy'), 'bypassPermissions');
-  assert.equal(defaultPermission([], 'agy'), 'bypassPermissions');
+test('P205 승인 방식 기본값: AGY는 auto, 나머지는 manual(하네스 목록을 받기 전에도 id로)', () => {
+  assert.equal(defaultPermission(H, 'agy'), 'auto');
+  assert.equal(defaultPermission([], 'agy'), 'auto');
   assert.equal(defaultPermission(H, 'claude'), 'manual');
   assert.equal(defaultPermission(H, 'codex'), 'manual');
 });
 
 test('P205 새 호출자 틀에서 하네스 바꾸기: 기본값 그대로면 새 하네스의 기본값, 사람이 고른 값과 고치는 호출자는 그대로', () => {
   const a = withHarness(blankLauncher('claude'), 'agy', H);
-  assert.equal(a.harness, 'agy'); assert.equal(a.permissionMode, 'bypassPermissions');
-  assert.equal(agySandboxNote(H, a.harness, a.permissionMode), false, '기본값이면 샌드박스 안내가 숨는다');
+  assert.equal(a.harness, 'agy'); assert.equal(a.permissionMode, 'auto');
+  assert.equal(agySandboxNote(H, a.harness, a.permissionMode), false, '기본값(auto)이면 샌드박스 안내가 숨는다');
   assert.equal(withHarness(a, 'claude', H).permissionMode, 'manual', '다시 Claude Code로 돌리면 manual');
   const picked = withHarness({ ...blankLauncher('claude'), permissionMode: 'acceptEdits' }, 'agy', H);
   assert.equal(picked.permissionMode, 'acceptEdits', '사람이 고른 값은 둔다');

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ADAPTERS, adapterOf, harnessLaunch, reservedArg, resumable, harnessResumable, agySessionOf, agyWorkspaceUri, AGY_APPROVAL, HARNESS_PROMPT } from '../src/harness.mjs';
+import { ADAPTERS, adapterOf, harnessLaunch, reservedArg, resumable, harnessResumable, agySessionOf, agyWorkspaceUri, AGY_APPROVAL, AGY_BOARD_SETTINGS, HARNESS_PROMPT } from '../src/harness.mjs';
 import { normalizeLauncher, resolveLauncher, previewLauncher, harnessOptionArgs, normalizeStartCommand, describeHarnesses, HARNESSES, parseCommandLine } from '../src/launchers.mjs';
 import { approvalArgsOf, hasApprovalArgs, otherKindPlan } from '../src/branch.mjs';
 import { parseAgyModels, AgyModels } from '../src/agy-models.mjs';
@@ -23,7 +23,8 @@ const INSTR = { file: 'C:/d/plugin/harness-system-prompt.md', text: HARNESS_PROM
 
 test('P192 어댑터: agy는 --model, 안내문 폴더(--add-dir <데이터>/harness/agy, 그 안 AGENTS.md), 추가 인자. 이어 가기는 --conversation <ID>(모르면 새로)', () => {
   const a = ADAPTERS.agy.build({ sessionId: SID, model: 'gemini-3.8-flash-low', launcherArgs: ['--effort', 'low'], instructions: INSTR, filesDir: 'C:\\d\\harness' });
-  assert.deepEqual(a.args, ['--model', 'gemini-3.8-flash', '--add-dir', 'C:/d/harness/agy', '--effort', 'low', '--settings', '{"altScreenMode":"always"}']); // P203: 판 설정. P330: --effort가 있으면 단계 없는 이름
+  const AGY_SET = JSON.stringify(AGY_BOARD_SETTINGS);
+  assert.deepEqual(a.args, ['--model', 'gemini-3.8-flash', '--add-dir', 'C:/d/harness/agy', '--effort', 'low', '--settings', AGY_SET]); // P203: 판 설정. P330: --effort가 있으면 단계 없는 이름
   assert.deepEqual(a.files, [{ file: 'C:/d/harness/agy/AGENTS.md', text: `${HARNESS_PROMPT}\n` }]);
   assert.equal(a.harnessSessionId, null); assert.equal(a.resumed, false);
   const r = ADAPTERS.agy.build({ sessionId: SID, resume: true, harnessSessionId: CONV, model: 'm', instructions: INSTR, filesDir: 'C:/d/harness' });
@@ -31,7 +32,7 @@ test('P192 어댑터: agy는 --model, 안내문 폴더(--add-dir <데이터>/har
   assert.ok(r.args.includes('--add-dir'), '이어 갈 때도 안내문 폴더를 다시 준다(mustRePass)');
   assert.equal(r.resumed, true); assert.equal(r.harnessSessionId, CONV);
   assert.equal(ADAPTERS.agy.build({ sessionId: SID, resume: true, harnessSessionId: null }).resumed, false, '대화 ID를 모르면 새로');
-  assert.deepEqual(ADAPTERS.agy.build({ sessionId: SID }).args, ['--settings', '{"altScreenMode":"always"}'], '안내문·모델이 없으면 판 설정만(P203)');
+  assert.deepEqual(ADAPTERS.agy.build({ sessionId: SID }).args, ['--settings', AGY_SET], '안내문·모델이 없으면 판 설정만(P203)');
   assert.equal(ADAPTERS.agy.sessionIdFrom, 'learned');
   assert.deepEqual(ADAPTERS.agy.mustRePass, ['instructions']);
   assert.ok(ADAPTERS.agy.isBoardLine(['agy', '--add-dir', 'C:/d/harness/agy']));
@@ -43,7 +44,7 @@ test('P192 어댑터: agy는 --model, 안내문 폴더(--add-dir <데이터>/har
 test('P192 harnessLaunch: agy는 판 env·PATH의 bin·실행 명령(래퍼) 그대로, 연결은 받지 않는다', () => {
   const r = harnessLaunch({ kind: 'agy', startWords: ['mywrap', 'agy'], sessionId: SID, model: 'gemini-3.8-flash-medium', launcherArgs: ['--dangerously-skip-permissions'], instructions: INSTR, boardEnv: { ATRIUM_SESSION_ID: SID }, binDir: 'C:/d/bin', filesDir: 'C:/d/harness' });
   assert.deepEqual(r.command, ['mywrap', 'agy']);
-  assert.deepEqual(r.args, ['--model', 'gemini-3.8-flash-medium', '--add-dir', 'C:/d/harness/agy', '--dangerously-skip-permissions', '--settings', '{"altScreenMode":"always"}']); // P203
+  assert.deepEqual(r.args, ['--model', 'gemini-3.8-flash-medium', '--add-dir', 'C:/d/harness/agy', '--dangerously-skip-permissions', '--settings', JSON.stringify(AGY_BOARD_SETTINGS)]); // P203
   assert.deepEqual(r.env, { ATRIUM_SESSION_ID: SID, ...(process.env.FORCE_HYPERLINK != null ? {} : { FORCE_HYPERLINK: '0' }) }); // k13: 판이 띄우는 AGY는 OSC 8 링크를 끈다
   assert.deepEqual(r.pathFirst, ['C:/d/bin']);
   assert.equal(r.files.length, 1);
@@ -88,7 +89,7 @@ test('P192 호출자: AGY는 모델·노력 수준·승인 방식·추가 인자
   assert.deepEqual(resolveLauncher(m).args, ['--effort', 'max', '--mode', 'auto']);
   // manual·빈 노력은 아무것도 붙이지 않는다. P205: 승인 방식을 비우면 AGY 기본은 권한 생략
   assert.deepEqual(resolveLauncher(normalizeLauncher({ name: 'AGY', harness: 'agy', permissionMode: 'manual' })).args, []);
-  assert.deepEqual(resolveLauncher(normalizeLauncher({ name: 'AGY', harness: 'agy' })).args, ['--dangerously-skip-permissions']);
+  assert.deepEqual(resolveLauncher(normalizeLauncher({ name: 'AGY', harness: 'agy' })).args, ['--mode', 'auto']);
   assert.deepEqual(harnessOptionArgs('codex', { effort: 'high', permissionMode: 'plan' }), ['-c', 'model_reasoning_effort="high"'], 'P330: Codex도 계약 표대로(plan은 덧붙이지 않음)');
   assert.deepEqual(harnessOptionArgs('dsh', { effort: 'high', permissionMode: 'bypassPermissions' }), [], '받지 않는 하네스는 그대로');
   // codex 호출자: 빈 노력·manual 승인은 덧붙이지 않는다(P330: 칸이 생겼다)
@@ -96,22 +97,22 @@ test('P192 호출자: AGY는 모델·노력 수준·승인 방식·추가 인자
   assert.deepEqual(c.args, ['--search']); assert.equal(c.permissionMode, 'manual');
 });
 
-test('P192 다른 종류 하위(atrium child --kind agy): 레일의 AGY 호출자를 바탕으로, P205: 부모 권한 모드와 상관없이 권한 생략', () => {
+test('P192 다른 종류 하위(atrium child --kind agy): 레일의 AGY 호출자를 바탕으로, 기본 --mode auto', () => {
   const lists = { items: [{ id: 'a1', name: 'AGY', harness: 'agy', model: 'gemini-3.8-flash-medium', effort: '', permissionMode: 'manual', args: '' }], favorites: ['a1'] };
   const p = otherKindPlan({ route: { type: 'kind', kind: 'agy' }, permissionMode: 'bypassPermissions', lists });
   assert.equal(p.model, 'gemini-3.8-flash-medium');
-  assert.deepEqual(p.args, ['--dangerously-skip-permissions']);
-  assert.equal(p.record.approvalFrom, 'agy-bypass');
+  assert.deepEqual(p.args, ['--mode', 'auto']);
+  assert.equal(p.record.approvalFrom, 'agy-auto');
   const q = otherKindPlan({ route: { type: 'kind', kind: 'agy' }, permissionMode: 'manual', lists });
-  assert.deepEqual(q.args, ['--dangerously-skip-permissions']); assert.equal(q.record.approvalFrom, 'agy-bypass');
-  for (const mode of ['plan', 'acceptEdits', 'auto', 'dontAsk']) assert.deepEqual(otherKindPlan({ route: { type: 'kind', kind: 'agy' }, permissionMode: mode, lists }).args, ['--dangerously-skip-permissions'], mode);
+  assert.deepEqual(q.args, ['--mode', 'auto']); assert.equal(q.record.approvalFrom, 'agy-auto');
+  for (const mode of ['plan', 'acceptEdits', 'auto', 'dontAsk']) assert.deepEqual(otherKindPlan({ route: { type: 'kind', kind: 'agy' }, permissionMode: mode, lists }).args, ['--mode', 'auto'], mode);
   // 호출자 추가 인자에 AGY 승인 인자가 있으면 그것을 따른다
   const own = otherKindPlan({ route: { type: 'kind', kind: 'agy' }, permissionMode: 'bypassPermissions', lists: { ...lists, items: [{ ...lists.items[0], args: '--mode plan' }] } });
   assert.deepEqual(own.args, ['--mode', 'plan']); assert.equal(own.record.approvalFrom, 'launcher');
   // 다른 종류(codex)는 그대로 부모 권한 모드를 옮긴다
   assert.deepEqual(otherKindPlan({ route: { type: 'kind', kind: 'codex' }, permissionMode: 'manual', lists: { items: [], favorites: [] } }).args, []);
   // 부모의 승인 인자가 붙으면 호출자 칸(manual)은 그 위에 붙지 않는다
-  assert.deepEqual(resolveLauncher({ ...lists.items[0], args: p.args.join(' ') }, { permissionMode: 'bypassPermissions' }).args, ['--dangerously-skip-permissions']);
+  assert.deepEqual(resolveLauncher({ ...lists.items[0], args: p.args.join(' ') }, { permissionMode: 'bypassPermissions' }).args, ['--mode', 'auto']);
 });
 
 test('P192 명령줄 붙여 넣기: agy 줄은 agy 하네스(모델은 추가 인자), 판이 정하는 인자는 뺀다', () => {
@@ -256,8 +257,8 @@ test('P192 입력 칸: AGY는 가로줄 둘 사이 "> " 줄. 빈 칸 ">"와 모�
   assert.equal(readDraftBox(box('> half typed'), 'agy').text, 'half typed');
 });
 
-test('P192 AGY 어댑터의 --settings에는 허용 목록(permissions)을 넣지 않는다(허용 규칙이 앞 낱말로 맞지 않아 atrium 허용 목록이 될 수 없다). P203: 판은 altScreenMode만 준다', () => {
+test('P192 AGY 어댑터의 --settings에는 altScreenMode와 기본 명령 허용 목록(permissions.allow, mtask 제외)을 준다', () => {
   const a = ADAPTERS.agy.build({ sessionId: SID, instructions: INSTR, filesDir: 'C:/d/harness' });
-  const i = a.args.indexOf('--settings'); assert.deepEqual(JSON.parse(a.args[i + 1]), { altScreenMode: 'always' }); // P203
+  const i = a.args.indexOf('--settings'); assert.deepEqual(JSON.parse(a.args[i + 1]), AGY_BOARD_SETTINGS);
   assert.equal(reservedArg('agy', ['--settings', 'x.json']), null);
 });

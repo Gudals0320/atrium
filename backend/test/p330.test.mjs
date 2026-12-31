@@ -123,7 +123,7 @@ test('P330 atrium child --kind X --model Y --effort Z: 하네스마다 계약대
   assert.ok(APPROVAL_ARGS.hermes && APPROVAL_ARGS.opencode);
   // 하위 세션 기록의 argv는 그 하네스 모양
   const lists = { items: [{ id: 'a1', name: 'AGY', harness: 'agy', model: 'g-1', effort: '', permissionMode: 'manual', args: '' }], favorites: ['a1'] };
-  assert.deepEqual(otherKindPlan({ route: { type: 'plain', kind: 'agy' }, permissionMode: 'manual', lists }).argv, ['--model', 'g-1', '--dangerously-skip-permissions']);
+  assert.deepEqual(otherKindPlan({ route: { type: 'plain', kind: 'agy' }, permissionMode: 'manual', lists }).argv, ['--model', 'g-1', '--mode', 'auto']);
   const hl = { items: [{ id: 'h1', name: 'Herm', harness: 'hermes', startCommand: 'omh', model: 'p/m', effort: '', permissionMode: 'manual', args: '' }], favorites: ['h1'] };
   assert.deepEqual(otherKindPlan({ route: { type: 'plain', kind: 'hermes' }, permissionMode: 'bypassPermissions', lists: hl }).argv, [], 'omh: 모델은 env, 승인 인자 없음');
 });
@@ -163,7 +163,7 @@ test('P330 AGY 단계 붙은 모델 ID: 노력 인자가 있으면 단계를 떼
   // 단계 붙은 ID만(노력 없음)·단계 없는 이름 + 노력은 그대로
   const only = N({ name: 'B', harness: 'agy', model: 'gemini-3.8-flash-high', permissionMode: 'manual' });
   assert.equal(previewLauncher(only).line, 'agy --model gemini-3.8-flash-high'); assert.equal(launcherContract(only).tier, undefined);
-  assert.equal(previewLauncher(N({ name: 'C', harness: 'agy', model: 'gemini-4-hydrogen', effort: 'high' })).line, 'agy --model gemini-4-hydrogen --effort high --dangerously-skip-permissions');
+  assert.equal(previewLauncher(N({ name: 'C', harness: 'agy', model: 'gemini-4-hydrogen', effort: 'high' })).line, 'agy --model gemini-4-hydrogen --effort high --mode auto');
   assert.deepEqual(modelArgsFor('agy', 'gemini-4-neon-xhigh', '', ['--effort', 'low']), ['--model', 'gemini-4-neon']);
 });
 

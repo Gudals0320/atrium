@@ -12,6 +12,7 @@ import { RemoteMachines } from './manager.mjs';
 import { remotePath, remoteWorkspace, remoteKindError, remoteDisplay, sessionMachine, mapToLocal } from './machines.mjs';
 import { keyed } from '../msg.mjs';
 import { harnessLaunch, AGY_APPROVAL, AGY_APPROVAL_FLAGS, harnessPrompt } from '../harness.mjs';
+import { defaultPermission } from '../launchers.mjs';
 import { RemoteFront } from './front.mjs'; // P449
 import { machineBack, createRemotePane } from './remote-wake.mjs'; // P455
 import { RemoteWorktrees } from './remote-wt-board.mjs'; // P450: 원격 워크트리 하위
@@ -153,8 +154,8 @@ function nearestLocal(local, top) {
 
 // 원격 세션 띄우기. plan: spawnPlanOf 결과, name: 정한 이름(판이 예약해 두었다)
 export async function spawnRemote(b, p, { plan, name, kind, placeSpawn, settleRegions, newRuntime }) {
-  // 승인 방식: 준 값(새 세션 창·CLI) → 판 AGY 기본(권한 생략, launchers.mjs defaultPermission). 런처 칸의 승인 인자가 있으면 그것이 이긴다(아래)
-  const permissionMode = p.permissionMode || 'bypassPermissions';
+  // 승인 방식: 준 값(새 세션 창·CLI) → 판 AGY 기본(auto, launchers.mjs defaultPermission). 런처 칸의 승인 인자가 있으면 그것이 이긴다(아래)
+  const permissionMode = p.permissionMode || defaultPermission('agy');
   const machine = String(p.machine);
   const mg = b.machines;
   if (!mg || !mg.on_) throw keyed(apiError('unavailable', 'remote machines are off: turn them on in Settings > Developer'), 'p447.err.machinesOff', {});
@@ -169,7 +170,7 @@ export async function spawnRemote(b, p, { plan, name, kind, placeSpawn, settleRe
   const ws = await remoteBoxOf(b, p, { machine, cwd }); // P454: 이 PC 부모의 하위면 부모 상자, 경로 대응 안이면 그 이 PC 폴더의 상자
   const firstPrompt = p.prompt ? await b.humanFirstPrompt(p, { ws, name, kind, model: plan.model || null, cwd }) : null;
   const sessionId = crypto.randomUUID();
-  // 승인: 런처 칸(추가 인자)에 승인 인자가 없으면 판 AGY 기본(권한 생략, launchers.mjs defaultPermission)이나 준 승인 방식
+  // 승인: 런처 칸(추가 인자)에 승인 인자가 없으면 판 AGY 기본(auto, launchers.mjs defaultPermission)이나 준 승인 방식
   const args = (plan.args || []).map(String);
   if (!args.some((a) => AGY_APPROVAL_FLAGS.has(a.split('=')[0]))) args.push(...(AGY_APPROVAL[permissionMode] || []));
   const harnessPlan = { model: plan.model || null, args, launcher: plan.launcher || null, launcherId: plan.launcherId || null, harnessSessionId: null, machine }; // P455: 기계를 판 기록에(잠들어 패널이 없어도 같은 기계에서 깨운다)

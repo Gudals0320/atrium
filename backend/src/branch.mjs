@@ -212,12 +212,11 @@ export function otherKindPlan({ route, permissionMode = 'manual', lists = {} }) 
   const override = (route.type === 'model' || route.type === 'gateway') && route.model ? route.model : null;
   const model = override || (l && takesModel ? l.model || null : null);
   const largs = override ? withoutModelArgs(splitArgs(l ? l.args : '')) : splitArgs(l ? l.args : '');
-  // P205: AGY 하위는 부모 권한 모드와 상관없이 권한 생략으로 띄운다(AGY 샌드박스가 판 명령 atrium을 막아 하위가 atrium done을 못 한다).
-  // 함정: AGY 부모가 --kind 없이 inherit-harness로 하위를 띄울 때도 부모 인자에 AGY 승인 인자(--mode, --dangerously-skip-permissions)가 없으면
-  // --dangerously-skip-permissions를 붙여 샌드박스가 atrium done을 막지 않게 한다. 호출자·부모 인자에 AGY 승인 인자가 있으면 그것을 따른다
-  const agyBypass = kind === 'agy';
-  const approval0 = inherit && !agyBypass ? { args: [], from: 'parent-harness' } : approvalArgsOf(kind, agyBypass ? 'bypassPermissions' : permissionMode, largs, l ? l.startCommand || '' : '');
-  const approval = agyBypass && approval0.from === 'parent' ? { ...approval0, from: 'agy-bypass' }
+  // AGY 하위는 기본으로 --mode auto(--settings permissions.allow로 atrium·자주 쓰는 명령 자동 승인)로 띄운다.
+  // 호출자·부모 인자에 AGY 승인 인자(--mode, --dangerously-skip-permissions)가 이미 있으면 그것을 따른다
+  const agyAuto = kind === 'agy';
+  const approval0 = inherit && !agyAuto ? { args: [], from: 'parent-harness' } : approvalArgsOf(kind, agyAuto ? 'auto' : permissionMode, largs, l ? l.startCommand || '' : '');
+  const approval = agyAuto && approval0.from === 'parent' ? { ...approval0, from: 'agy-auto' }
     : inherit && approval0.from === 'launcher' ? { ...approval0, from: 'parent-harness' }
     : approval0;
   const args = [...largs, ...approval.args];

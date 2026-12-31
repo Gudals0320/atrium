@@ -2326,7 +2326,7 @@ export default {
     commitFail: '{name}: git init은 했지만 첫 커밋이 실패했습니다: {error}. 워크트리는 첫 커밋이 있어야 동작합니다.',
   },
   agySandbox: { // P203
-    note: 'Antigravity 샌드박스가 보드 명령(atrium)을 막습니다. 보드에서 작업을 맡기려면 권한 생략 방식(dontAsk, bypassPermissions)을 선택하세요.',
+    note: 'Antigravity 샌드박스가 보드 명령(atrium)을 막습니다. 보드에서 작업을 맡기려면 auto(기본)나 권한 생략 방식(dontAsk, bypassPermissions)을 선택하세요.',
   },
   launcherEffort: { // P205: 호출자 틀의 노력 수준 빈 값(하네스 이름)
     harnessDefault: '{harness} 기본값',

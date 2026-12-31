@@ -7,9 +7,9 @@ import ko from '../src/renderer/locales/ko.js';
 
 const H = [{ id: 'claude', kind: 'claude' }, { id: 'agy', kind: 'agy' }, { id: 'codex', kind: 'codex' }];
 
-test('P203 안내: AGY 승인 방식이 manual·acceptEdits·plan·auto면 보이고, 권한 생략(dontAsk·bypassPermissions)이면 숨는다', () => {
-  for (const m of ['manual', 'acceptEdits', 'plan', 'auto', '', undefined]) assert.equal(agySandboxNote(H, 'agy', m), true, String(m));
-  for (const m of ['dontAsk', 'bypassPermissions']) assert.equal(agySandboxNote(H, 'agy', m), false, m);
+test('P203 안내: AGY 승인 방식이 manual·acceptEdits·plan이면 보이고, auto·권한 생략(dontAsk·bypassPermissions)이면 숨는다', () => {
+  for (const m of ['manual', 'acceptEdits', 'plan', '', undefined]) assert.equal(agySandboxNote(H, 'agy', m), true, String(m));
+  for (const m of ['auto', 'dontAsk', 'bypassPermissions']) assert.equal(agySandboxNote(H, 'agy', m), false, m);
   assert.equal(agySandboxNote(H, 'claude', 'manual'), false);
   assert.equal(agySandboxNote(H, 'codex', 'manual'), false);
   assert.equal(agySandboxNote([], 'agy', 'manual'), true, '하네스 목록을 받기 전에도 id로 안다');
