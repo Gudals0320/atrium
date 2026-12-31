@@ -47,7 +47,7 @@ export function parseStatusZ(out) {
 //   런타임은 판이 쓴 꼴의 .atrium/.gitignore(주석과 /<런타임 폴더>/ 줄만, doc-check.mjs ensureAtriumDir)와 진행 메모(.atrium/progress/*.md)뿐이다(감사 B02).
 //   그 밖의 추적 안 한 파일은 .atrium/ 안이든 밖이든 막는다(git add를 잊은 새 파일·새 정본이 착지에서 빠지거나 치우기에 지워지지 않게).
 //   런타임 폴더 이름은 doc-check.mjs RUNTIME_DIRS와 같다(이 파일은 하네스 bin이 부르므로 doc-check를 끌어오지 않는다)
-const RUNTIME_DIRS = ['records', 'briefs', 'progress', 'merge', 'private', 'worktrees'];
+const RUNTIME_DIRS = ['records', 'briefs', 'progress', 'merge', 'private', 'worktrees', 'transcripts'];
 export const MEMO_RE = /^\.atrium\/progress\/[^/]+\.md$/;
 export function boardIgnoreText(text) {
   return String(text || '').replace(/\r\n/g, '\n').split('\n').map((l) => l.trim()).filter(Boolean).every((l) => l.startsWith('#') || RUNTIME_DIRS.some((d) => l === '/' + d + '/'));

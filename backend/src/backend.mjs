@@ -40,6 +40,7 @@ import { viewportKey, viewportFor } from './multiclient.mjs'; // P47: 클라이�
 import { gitProbe, workspaceOf } from './git.mjs';
 import { readMessages, lastExchange, userPromptsSince, bashInputSeen } from './transcript.mjs';
 import { ReadView, currentOf } from './read-view.mjs'; // 읽기 화면(session.read)
+import { HeadTranscriptSaver } from './head-transcript.mjs'; // 지휘(헤드) 세션 대화 리포 자동 보존(.atrium/transcripts/)
 import { StopTurn } from './stop-turn.mjs'; // 읽기 화면의 멈추기 단추
 import { TakeBack } from './take-back.mjs';
 import { ConvoJump, convoAnchorOf } from './convo-jump.mjs'; // u480f98: 할 일 카드 → 대화에서 보기
@@ -569,6 +570,7 @@ export class Backend {
     this.wtSessions = new WorktreeSessions(this); // P321: 빠른 워크트리 세션(session.worktree)과 병합 맡기기(merge.request)
     Object.assign(this.api.handlers, this.wtSessions.handlers());
     this.convoJump = new ConvoJump(this); // u480f98: 할 일 카드 → 대화에서 보기(session.convo, 카드의 닻)
+    this.headTranscript = new HeadTranscriptSaver(this); // 2026-12-31: 헤드 세션 대화 리포 자동 보존(.atrium/transcripts/)
     const readView = new ReadView(this);
     this.takeBack = new TakeBack(this, readView); // 읽기 화면의 고쳐 다시 보내기. 붙잡은 세션(holds)은 전달·키·잠재우기가 본다
     Object.assign(this.api.handlers, this.convoJump.handlers(), readView.handlers(), new StopTurn(this).handlers(), this.takeBack.handlers());
@@ -711,6 +713,7 @@ export class Backend {
     if (this.recall) this.recall.stop();
     if (this.worktrees) this.worktrees.stop();
     if (this.sleeper) this.sleeper.stop();
+    if (this.headTranscript) this.headTranscript.stop();
     if (this.doneClose) this.doneClose.stop();
     if (this.progress) this.progress.stop(); // P300
     if (this.updater) this.updater.stop();
@@ -1271,6 +1274,11 @@ export class Backend {
         this.api.broadcast('session.state', { sessionId: s.sessionId, name: shownName(s), from, to: sum.state, cause: cause || null, summary: sum });
         this.onLinkTargetState(s, from, sum);
         if (this.web) try { this.web.push.onState(sum, from, { turnless: !!turnless }); } catch (e) { this.log('push error', e.stack); } // P88: 휴대폰 웹 푸시(끝남, 응답 필요, 오류)
+        // 헤드 세션 대화 자동 보존: 턴 종료(working → ready/error)와 절전(sleeping) 시 비동기 fire-and-forget 호출
+        if (this.headTranscript) {
+          if (from === 'working' && (sum.state === 'ready' || sum.state === 'error')) this.headTranscript.trigger(s, 'turn_end');
+          else if (sum.state === 'sleeping') this.headTranscript.trigger(s, 'sleep', { immediate: true });
+        }
       }
     }
     this.api.broadcast('session.updated', sum);
@@ -2424,6 +2432,7 @@ export class Backend {
   }
 
   closeSession(s, reason) {
+    if (this.headTranscript) this.headTranscript.trigger(s, 'close', { immediate: true });
     this.queue.cancelSession(s.sessionId, 'session closed');
     try { this.relay.detach(s.sessionId); } catch {}
     if (s.settingsPath) try { fs.rmSync(s.settingsPath, { force: true }); } catch {} // 판이 세션을 닫을 때 설정 파일을 지운다(B3)

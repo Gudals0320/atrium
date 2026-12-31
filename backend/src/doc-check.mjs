@@ -27,8 +27,8 @@ const t = makeT(TEXTS, 'docs');
 
 export const ATRIUM_DIR = '.atrium';
 export const DOCS_CONFIG = '.atrium/docs.json';
-// 판이 실행 중에 쓰는 로컬 폴더(.atrium/.gitignore가 git에서 뺀다). private/: 공개하지 못하는 옛 기록의 로컬 보관(사람 결정 2026-12-06). worktrees/: 비-Claude 고정 슬롯 풀
-export const RUNTIME_DIRS = ['records', 'briefs', 'progress', 'merge', 'private', 'worktrees'];
+// 판이 실행 중에 쓰는 로컬 폴더(.atrium/.gitignore가 git에서 뺀다). private/: 공개하지 못하는 옛 기록의 로컬 보관(사람 결정 2026-12-06). worktrees/: 비-Claude 고정 슬롯 풀. transcripts/: 헤드 세션 대화 자동 보존
+export const RUNTIME_DIRS = ['records', 'briefs', 'progress', 'merge', 'private', 'worktrees', 'transcripts'];
 export const TOPICS_DIR = 'topics';
 // 주제 정본의 꼴(.atrium/topics/<주제>.md): 1행 # 제목, 다음 비지 않은 줄 관할:, 절은 이 셋이 이 순서로.
 // 영어 판(atrium docs init, 화면 언어 en)을 위해 Scope:와 영어 세 절도 같은 꼴로 받는다(한 파일 안에서 섞지 않는다)
