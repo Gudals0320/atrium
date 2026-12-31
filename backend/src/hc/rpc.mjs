@@ -63,12 +63,25 @@ export function hcCall(pipe, method, params = {}, timeoutMs = 15000) {
 
 // 이벤트 구독(plain). 응답은 스냅숏(seq, terminals), 그 뒤 줄마다 알림(event, heartbeat, missed)
 // → { ready: Promise<스냅숏>, sock, close() }. 연결이 끊기면 onClose()
-export function hcSubscribe(pipe, params, { onMessage, onClose = () => {} }) {
+export function hcSubscribe(pipe, params, { onMessage, onClose = () => {}, timeoutMs = 15000 }) {
   const sock = net.connect(pipe);
   sock.setEncoding('utf8');
   let buf = '';
+  let settled = false;
   let acked = false;
+  let timer = null;
+  const clear = () => { if (timer) { clearTimeout(timer); timer = null; } };
   const ready = new Promise((resolve, reject) => {
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      clear();
+      try { sock.destroy(); } catch {}
+      reject(err);
+    };
+    // 구독 응답(id === 1)이 제한 시간 안에 오지 않으면 연결을 끊고 실패 처리한다
+    timer = setTimeout(() => fail(new HcError('timeout', 'events.subscribe timed out', 'events.subscribe')), timeoutMs);
+    if (timer.unref) timer.unref();
     sock.on('connect', () => sock.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'events.subscribe', params: params || {} }) + '\n'));
     sock.on('data', (d) => {
       buf += d;
@@ -77,14 +90,25 @@ export function hcSubscribe(pipe, params, { onMessage, onClose = () => {} }) {
         const line = buf.slice(0, i); buf = buf.slice(i + 1);
         if (!line.trim()) continue;
         let m; try { m = JSON.parse(line); } catch { continue; }
-        if (!acked && m.id === 1) { acked = true; if (m.error) { reject(rpcError('events.subscribe', m.error)); sock.destroy(); } else resolve(m.result); continue; }
-        onMessage(m);
+        if (!settled && m.id === 1) {
+          if (m.error) { fail(rpcError('events.subscribe', m.error)); return; }
+          settled = true;
+          acked = true;
+          clear();
+          resolve(m.result);
+          continue;
+        }
+        if (acked) onMessage(m);
       }
     });
-    sock.on('error', (e) => { if (!acked) reject(new HcError('unreachable', e.code || e.message, 'events.subscribe')); });
-    sock.on('close', () => { if (!acked) reject(new HcError('closed', 'subscription closed before ack', 'events.subscribe')); else onClose(); });
+    sock.on('error', (e) => { if (!settled) fail(new HcError('unreachable', e.code || e.message, 'events.subscribe')); });
+    sock.on('close', () => {
+      clear();
+      if (!settled) { settled = true; reject(new HcError('closed', 'subscription closed before ack', 'events.subscribe')); }
+      else if (acked) onClose();
+    });
   });
-  return { ready, sock, close: () => { try { sock.destroy(); } catch {} } };
+  return { ready, sock, close: () => { clear(); try { sock.destroy(); } catch {} } };
 }
 
 // ---------- 프레임 ----------

@@ -220,7 +220,7 @@ export function draftAfterInput(prev, data) {
 }
 
 // P126: 입력 덩어리가 터미널이 대신 보낸 보고뿐인가(사람이 친 키가 아니다). 마우스 보고(SGR·X10: 휠, 누르기, 움직임), 초점 알림(ESC[I, ESC[O),
-// 장치 속성·커서 자리 답(ESC[?…c, ESC[>…c, ESC[…R), OSC·DCS 답. 이런 입력은 전달 규칙 4("사람이 3초 안에 쳤으면 기다린다")의 사람 입력으로 세지 않는다.
+// 장치 속성·커서 자리 답(ESC[?…c, ESC[>…c, ESC[…R), DECRPM·DSR·Kitty 키보드 조회·XTWINOPS 크기 답, OSC·DCS 답. 이런 입력은 전달 규칙 4("사람이 3초 안에 쳤으면 기다린다")의 사람 입력으로 세지 않는다.
 // 노드 위에서 휠을 굴리는 동안 판의 전달이 user_typing으로 계속 미뤄졌다. 순수 함수
 export function terminalReportsOnly(data) {
   const s = String(data || '');
@@ -231,7 +231,11 @@ export function terminalReportsOnly(data) {
     .replace(/\x1b\[<\d+;\d+;\d+[Mm]/g, '') // SGR 마우스
     .replace(/\x1b\[[IO]/g, '') // 초점 알림
     .replace(/\x1b\[[?>=]?[\d;]*c/g, '') // 장치 속성 답(DA1·DA2·DA3)
-    .replace(/\x1b\[\d+;\d+R/g, ''); // 커서 자리 답(CPR)
+    .replace(/\x1b\[\??\d+;\d+(?:;\d+)?R/g, '') // 커서 자리 답(CPR·확장 CPR)
+    .replace(/\x1b\[\??\d+(?:;\d+)*\$y/g, '') // DECRPM(DECRQM 답)
+    .replace(/\x1b\[\??\d+(?:;\d+)*n/g, '') // DSR 답
+    .replace(/\x1b\[\?\d+u/g, '') // Kitty 키보드 프로토콜 조회 답
+    .replace(/\x1b\[[468];\d+;\d+t/g, ''); // XTWINOPS 크기 답
   return rest.length === 0;
 }
 
@@ -373,7 +377,9 @@ export class Sleeper {
   constructor(b, { tickMs = SLEEP_TICK_MS, wakeReadyMs = WAKE_READY_MS, settleMs = WAKE_SETTLE_MS, staggerMs = WAKE_STAGGER_MS, wakeRetryMs = WAKE_RETRY_MS, bootMs = WAKE_BOOT_MS, exitSettleMs = WAKE_EXIT_SETTLE_MS, readTable = readProcessTable, readChildren = childCommands, timers = true } = {}) {
     this.b = b; this.tickMs = tickMs; this.wakeReadyMs = wakeReadyMs; this.settleMs = settleMs; this.staggerMs = staggerMs; this.readTable = readTable; this.readChildren = readChildren;
     this.wakeRetryMs = wakeRetryMs; this.bootMs = bootMs; this.exitSettleMs = exitSettleMs; // sched-wake
-    this.retryKick = new Map(); // sched-wake: 세션 ID → 기다리는 다시 깨우기를 바로 하게 하는 함수(사람이 깨울 때)
+    this.stopped = false;
+    this.retryKick = new Map(); // sched-wake: 세션 ID → 기다리는 다시 깨우기를 바로 하게 하거나(false) 취소(true)하는 함수
+    this.wakeUpgrade = new Map(); // sched-wake: 세션 ID → 깨우는 도중 사람이 깨울 때 사유(why)를 끌어올리는 함수
     this.going = new Map(); // 세션 ID → 잠재우는 중인 Promise
     this.wakes = new Map(); // 세션 ID → 깨우는 중인 Promise
     this.focus = new Map(); // 창 연결 → 보는 노드 ID 목록(board.viewing: 초점 노드와 가까이 얼굴로 보이는 노드)
@@ -418,7 +424,13 @@ export class Sleeper {
     };
     if (timers) this.timer = setInterval(() => runJob('timer sleep', () => this.tick()).catch((e) => b.log('sleep tick error', e.stack)), tickMs);
   }
-  stop() { clearInterval(this.timer); }
+  stop() {
+    this.stopped = true;
+    clearInterval(this.timer);
+    // 대기 중인 다시 깨우기 타이머를 모두 취소해 정지 뒤 _wake가 다시 돌지 않게 한다
+    for (const kick of this.retryKick.values()) kick(true);
+    this.retryKick.clear();
+  }
   dropClient(c) { this.touchViewed(c, this.focus.get(c) || []); this.focus.delete(c); this.inputAt.delete(c); }
   // P170: 창 c가 보던(보는) 노드의 리포·세션 시계를 그 창에서 사람이 마지막으로 손댄 때로 당긴다(손대지 않은 창의 보기가 시계를 늦추지 않게)
   touchViewed(c, ids, now = Date.now()) {
@@ -1200,20 +1212,38 @@ export class Sleeper {
   }
 
   // 세션 하나를 깨운다. delayMs가 있으면(리포의 나머지) 그동안도 "깨우는 중"으로 보이고 전달은 기다린다
-  // sched-wake: 다시 깨울 만한 실패면 WAKE_RETRY_MS 간격으로 다시 깨운다(_wake가 { retryInMs }를 돌려준다). 기다리는 동안 사람이 깨우면 바로 한다
+  // sched-wake: 다시 깨울 만한 실패면 WAKE_RETRY_MS 간격으로 다시 깨운다(_wake가 { retryInMs }를 돌려준다). 기다리는 동안 사람이 깨우면 사유를 사람 깨우기로 끌어올려 바로 한다
   wake(s, why, delayMs = 0) {
-    if (this.wakes.has(s.sessionId)) { if (humanWake(why)) { const kick = this.retryKick.get(s.sessionId); if (kick) kick(); } return this.wakes.get(s.sessionId); }
+    if (this.stopped) return Promise.resolve({ stopped: true });
+    if (this.wakes.has(s.sessionId)) {
+      if (humanWake(why)) {
+        const up = this.wakeUpgrade.get(s.sessionId); if (up) up(why);
+        const kick = this.retryKick.get(s.sessionId); if (kick) kick(false);
+      }
+      return this.wakes.get(s.sessionId);
+    }
     if (!s.rt.sleep && !this.going.has(s.sessionId)) return Promise.resolve({ awake: true, name: s.name, state: deriveState(s.rt).state });
     if (delayMs) { s.waking = { at: Date.now(), why, queued: true }; this.b.broadcastSession(s, { cause: `wake:${why}` }); }
+    let curWhy = why, kicked = false;
+    this.wakeUpgrade.set(s.sessionId, (w) => { curWhy = w; kicked = true; });
     const job = (async () => {
       if (delayMs) await sleep(delayMs);
       for (let n = 0; ; n++) {
-        const r = await this._wake(s, why, n);
+        if (this.stopped) return { stopped: true };
+        const r = await this._wake(s, curWhy, n);
         if (!r || !r.retryInMs) return r;
-        await new Promise((res) => { const t = setTimeout(res, r.retryInMs); this.retryKick.set(s.sessionId, () => { clearTimeout(t); res(); }); });
+        if (this.stopped) return { stopped: true };
+        if (kicked) { kicked = false; continue; }
+        const cancelled = await new Promise((res) => {
+          const t = setTimeout(() => res(false), r.retryInMs);
+          if (t.unref) t.unref();
+          this.retryKick.set(s.sessionId, (cancel = false) => { clearTimeout(t); res(!!cancel); });
+        });
         this.retryKick.delete(s.sessionId);
+        kicked = false;
+        if (cancelled || this.stopped) return { stopped: true };
       }
-    })().finally(() => { this.wakes.delete(s.sessionId); this.retryKick.delete(s.sessionId); });
+    })().finally(() => { this.wakes.delete(s.sessionId); this.retryKick.delete(s.sessionId); this.wakeUpgrade.delete(s.sessionId); });
     this.wakes.set(s.sessionId, job);
     return job;
   }
@@ -1258,6 +1288,7 @@ export class Sleeper {
         rt.term = { status: null, launchPending: true, agentSessionId: null, present: false, at: Date.now() };
         b.store.updateSession(s.sessionId, { paneId: r.paneId, termWorkspaceId: r.workspaceId, runtime: rt });
       });
+      if (!b.sessions.has(s.sessionId)) throw apiError('closed', BT(b, 'wake.closed'));
       await b.adapter.refreshSubscription();
       b.broadcastSession(s, { cause: `wake:${why}` });
       if (claude) {
@@ -1281,6 +1312,7 @@ export class Sleeper {
         // 이어 간 직후 터미널이 idle을 알려도 Claude Code 입력 칸이 아직 Enter를 받지 않을 때가 있다(P21 창 시험: 깬 직후 보낸 글이 제출되지 않고 입력 칸에 남음).
         // 깨우는 중(s.waking)인 동안 전달은 starting으로 기다리므로 잠깐 더 둔다
         if (state === 'ready' && this.settleMs) await sleep(this.settleMs);
+        if (!b.sessions.has(s.sessionId)) throw apiError('closed', BT(b, 'wake.closed'));
         await exited();
         state = deriveState(s.rt).state;
         if (READY.includes(state)) break; // 끝남이 풀린 뒤 아직 뜨는 중이면 다시 기다린다
@@ -1302,12 +1334,13 @@ export class Sleeper {
       const again = (e.code === 'resume_failed' && transientWakeExit(e.exit, e.hooks)) || (e.code === 'timeout' && cleared); // 끝남이 풀렸는데 끝내 준비되지 않은 것도
       const retry = again && !humanWake(why) && left > 0 && b.sessions.has(s.sessionId) && b.queue.pending(s.sessionId) > 0;
       const offline = error.code === 'machine_offline'; // P455: 원격 기계에 닿지 않음 → 보낼 글을 남기고, 저절로 깨우기면 부모에게 한 번 알린다. 다시 연결되면 machineBack이 까닭을 지운다
-      if (created && b.sessions.has(s.sessionId)) {
-        // 만든 패널을 닫고 잠듦으로 되돌린다
+      if (created) {
+        // 만든 패널을 닫고 잠듦으로 되돌린다(깨우는 도중 세션이 지워졌어도 고아 작업 공간을 남기지 않는다)
         b.killing.add(s.sessionId);
         try {
+          const paneId = s.paneId || created.paneId;
           if (s.rt.term.present && (s.kind || 'claude') !== 'claude' && typeof b.stopHarnessAgent === 'function') await b.stopHarnessAgent(s).catch(() => {}); // P170
-          else if (s.rt.term.present) { await b.adapter.sendText(s.paneId, '/exit').catch(() => {}); await sleep(150); await b.adapter.paneKeys(s.paneId, ['enter']).catch(() => {}); for (const t = Date.now(); s.rt.term.present && Date.now() - t < 5000; ) await sleep(200); }
+          else if (s.rt.term.present && paneId) { await b.adapter.sendText(paneId, '/exit').catch(() => {}); await sleep(150); await b.adapter.paneKeys(paneId, ['enter']).catch(() => {}); for (const t = Date.now(); s.rt.term.present && Date.now() - t < 5000; ) await sleep(200); }
           await b.adapter.closeWorkspace(created.workspaceId).catch(() => {});
         } finally { b.killing.delete(s.sessionId); }
       }

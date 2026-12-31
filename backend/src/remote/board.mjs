@@ -14,7 +14,7 @@ import { keyed } from '../msg.mjs';
 import { harnessLaunch, AGY_APPROVAL, AGY_APPROVAL_FLAGS, harnessPrompt } from '../harness.mjs';
 import { defaultPermission } from '../launchers.mjs';
 import { RemoteFront } from './front.mjs'; // P449
-import { machineBack, createRemotePane } from './remote-wake.mjs'; // P455
+import { machineBack, createRemotePane, machineReachable } from './remote-wake.mjs'; // P455
 import { RemoteWorktrees } from './remote-wt-board.mjs'; // P450: 원격 워크트리 하위
 import { boxUp, noteSpawnFollow, followSummary } from './box-follow.mjs'; // remote-box: 원격 세션의 상자는 위 세션을 따른다
 import { remoteBoardEnv, remoteStatusLine } from './cli-remote.mjs'; // P449
@@ -92,7 +92,9 @@ export async function restoreRemote(b, list) {
       b.broadcastSession(s, { cause: 'recover:resume_new_pane' });
     } catch (e) {
       b.store.addEvent(s.sessionId, 'recover_failed', { plan: 'remote_new_pane', machine: mach, error: e.code || e.message });
-      if (e.code !== 'machine_offline' && b.sessions.has(s.sessionId)) b.closeSession(s, 'pane gone');
+      // 기계 연결 끊김으로 복구에 실패했으면 세션을 닫지 않고 다음 연결을 기다린다
+      const disconnected = e.code === 'machine_offline' || e.code === 'unreachable' || !machineReachable(b, mach);
+      if (!disconnected && b.sessions.has(s.sessionId)) b.closeSession(s, 'pane gone');
     } finally { s._remoteRestoring = false; }
   }
 }

@@ -198,7 +198,8 @@ export class HcAdapter extends EventEmitter {
     try {
       while (this._watching) {
         let closed = null;
-        try { ({ closed } = await this._subscribe()); } catch (e) { this.log(`subscribe failed: ${e.code || e.message}`); }
+        try { const r = await this._subscribe(); closed = r && r.closed; } catch (e) { this.log(`subscribe failed: ${e.code || e.message}`); }
+        if (!this._watching) break;
         if (closed) {
           downSince = null;
           if (!this.connected) { this.connected = true; this.emit('connected', this.pong); }
@@ -219,29 +220,59 @@ export class HcAdapter extends EventEmitter {
   // (Promise를 그대로 돌려주면 async 함수의 await가 그것까지 기다린다)
   async _subscribe() {
     const p = await this.probe();
+    if (!this._watching) return null;
     if (!p.running) throw new HcError('unreachable', p.error || 'core not running', 'events.subscribe');
     this.pong = p.pong;
     let onClose;
     const closed = new Promise((r) => { onClose = r; });
     this._lastBeat = Date.now();
-    const sub = hcSubscribe(this.pipe, {}, { onMessage: (m) => this._message(m), onClose: () => onClose() });
-    const snap = await sub.ready;
-    const terms = snap.terminals || [];
-    if (this.connected) {
-      // 짧은 끊김 뒤: 그새 코어가 터미널을 끝냈으면(서버 끔·재부팅·holder 잃음) 서버가 꺼졌다 뜬 것과 같다. 끊김과 붙음으로 알린다
-      const nowLive = new Set(terms.filter(isLive).map((t) => t.address));
-      const gone = this.model.live().filter((t) => !nowLive.has(t.address)).map((t) => t.address);
-      let down = !!this._coreDown;
-      if (!down && gone.length) down = (await this._list(true).catch(() => [])).some((t) => gone.includes(t.address) && CORE_DOWN.has(t.reason));
-      if (down) { this._coreDown = false; this.connected = false; this.log('core ended terminals while away; reporting a restart'); this.emit('disconnected'); this.model.load(terms); this._gcFinished().catch(() => {}); }
-      else this._emitAll(this.model.diff(terms.map((t) => this._unstale(t)))); // P448: 낡은 상태는 없는 것으로
-    } else { this._coreDown = false; this.model.load(terms); this._gcFinished().catch(() => {}); await this._scanTrust(); }
+    // 초기 스냅숏 적재·신뢰 화면 검사 동안 들어오는 알림은 버퍼에 모아 순서대로 흘린다
+    let buffering = true;
+    const pending = [];
+    const sub = hcSubscribe(this.pipe, {}, {
+      onMessage: (m) => {
+        if (buffering) { this._lastBeat = Date.now(); pending.push(m); }
+        else this._message(m);
+      },
+      onClose: () => onClose(),
+    });
     this._sub = sub;
-    this.subscribedPanes = this.model.live().map((t) => t.address);
-    clearInterval(this._beatTimer);
-    this._beatTimer = setInterval(() => { if (Date.now() - this._lastBeat > BEAT_MS) { this.log('no heartbeat; resubscribing'); sub.close(); } }, 5000);
-    if (this._beatTimer.unref) this._beatTimer.unref();
-    return { closed };
+    const abort = () => { if (this._sub === sub) this._sub = null; sub.close(); };
+    try {
+      const snap = await sub.ready;
+      if (!this._watching) { abort(); return null; }
+      const terms = snap.terminals || [];
+      if (this.connected) {
+        // 짧은 끊김 뒤: 그새 코어가 터미널을 끝냈으면(서버 끔·재부팅·holder 잃음) 서버가 꺼졌다 뜬 것과 같다. 끊김과 붙음으로 알린다
+        const nowLive = new Set(terms.filter(isLive).map((t) => t.address));
+        const gone = this.model.live().filter((t) => !nowLive.has(t.address)).map((t) => t.address);
+        let down = !!this._coreDown;
+        if (!down && gone.length) down = (await this._list(true).catch(() => [])).some((t) => gone.includes(t.address) && CORE_DOWN.has(t.reason));
+        if (!this._watching) { abort(); return null; }
+        if (down) { this._coreDown = false; this.connected = false; this.log('core ended terminals while away; reporting a restart'); this.emit('disconnected'); this.model.load(terms); this._gcFinished().catch(() => {}); }
+        else this._emitAll(this.model.diff(terms.map((t) => this._unstale(t)))); // P448: 낡은 상태는 없는 것으로
+      } else {
+        this._coreDown = false;
+        this.model.load(terms);
+        this._gcFinished().catch(() => {});
+        await this._scanTrust();
+        if (!this._watching) { abort(); return null; }
+      }
+      buffering = false;
+      for (const m of pending.splice(0)) {
+        if (!this._watching || this._sub !== sub) { abort(); return null; }
+        this._message(m);
+      }
+      if (!this._watching || this._sub !== sub) { abort(); return null; }
+      this.subscribedPanes = this.model.live().map((t) => t.address);
+      clearInterval(this._beatTimer);
+      this._beatTimer = setInterval(() => { if (Date.now() - this._lastBeat > BEAT_MS) { this.log('no heartbeat; resubscribing'); sub.close(); } }, 5000);
+      if (this._beatTimer.unref) this._beatTimer.unref();
+      return { closed };
+    } catch (e) {
+      abort();
+      throw e;
+    }
   }
   _message(m) {
     this._lastBeat = Date.now();
@@ -393,10 +424,12 @@ export class HcAdapter extends EventEmitter {
     clearTimeout(this._trustWatch.get(`dsh:${address}`));
     const tick = async () => {
       this._trustWatch.delete(`dsh:${address}`);
+      if (!this._watching) return;
       const m = this.model.terms.get(address);
       if (m && !isLive(m)) return;
       let text = '';
       try { text = String((await this.call('terminal.read', { terminal: address, lines: 0 }, 5000)).text || ''); } catch (e) { if (e.code === 'agent_not_found' || e.code === 'pane_not_found') return; }
+      if (!this._watching) return;
       const now = this.model.terms.get(address);
       if (!now || !isLive(now)) return;
       const gate = dshGateOf(text);
@@ -412,10 +445,12 @@ export class HcAdapter extends EventEmitter {
         this._dshGone.delete(address);
         let real = null;
         try { real = (await this.call('terminal.get', { terminal: address }, 5000)).status || null; } catch {}
+        if (!this._watching) return;
         this.log(`dsh dialog gone in ${address}: status back to ${real ? real.state : 'none'}`);
         this._emitAll(this.model.apply({ seq: null, type: 'status', terminal: address, data: { status: real ? { ...real, synthetic: undefined } : { app: 'dsh-tui', state: 'idle' }, reported: false } }));
       }
       if (!gate && !held && Date.now() - t0 > this.dshGateWatchMs) return;
+      if (!this._watching) return;
       const timer = setTimeout(tick, this.trustPollMs);
       if (timer.unref) timer.unref();
       this._trustWatch.set(`dsh:${address}`, timer);
@@ -443,10 +478,12 @@ export class HcAdapter extends EventEmitter {
     let gone = 0;
     const tick = async () => {
       this._trustWatch.delete(key);
+      if (!this._watching) return;
       const m = this.model.terms.get(address);
       if (m && !isLive(m)) return;
       let text = null;
       try { text = String((await this.call('terminal.read', { terminal: address, lines: 0 }, 5000)).text || ''); } catch (e) { if (e.code === 'agent_not_found' || e.code === 'pane_not_found') return; }
+      if (!this._watching) return;
       const now = this.model.terms.get(address);
       if (now && !isLive(now)) return;
       const state = text == null ? null : hermesStateOf(text);
@@ -464,6 +501,7 @@ export class HcAdapter extends EventEmitter {
           this._emitAll(this.model.apply({ seq: null, type: 'status', terminal: address, data: { status: st, reported: false } }));
         }
       }
+      if (!this._watching) return;
       const timer = setTimeout(tick, this.screenPollMs);
       if (timer.unref) timer.unref();
       this._trustWatch.set(key, timer);
@@ -480,18 +518,21 @@ export class HcAdapter extends EventEmitter {
     clearTimeout(this._trustWatch.get(address));
     const tick = async () => {
       this._trustWatch.delete(address);
+      if (!this._watching) return;
       const m = this.model.terms.get(address);
       if (m && (!isLive(m) || (m.status && !isSynthetic(m.status)))) return; // 끝났거나 7501을 말했다
       if (m && isSynthetic(m.status)) return; // 이미 막힘으로 알렸다(풀림은 7501 또는 끝남이 알린다)
       if (Date.now() - t0 > this.trustWatchMs) return;
       let text = '';
       try { text = String((await this.call('terminal.read', { terminal: address, lines: 0 }, 5000)).text || ''); } catch (e) { if (e.code === 'agent_not_found' || e.code === 'pane_not_found') return; }
+      if (!this._watching) return;
       const now = this.model.terms.get(address);
       if (now && isLive(now) && !now.status && trustDialogOf(kind, text)) {
         this.log(`trust dialog (${kind}) in ${address}: reporting blocked (no 7501 status yet)`);
         this._emitAll(this.model.apply({ seq: null, type: 'status', terminal: address, data: { status: { ...trustStatusOf(kind) }, reported: false } }));
         return;
       }
+      if (!this._watching) return;
       const timer = setTimeout(tick, this.trustPollMs);
       if (timer.unref) timer.unref();
       this._trustWatch.set(address, timer);
@@ -505,19 +546,26 @@ export class HcAdapter extends EventEmitter {
   // 신뢰 질문이면 막힘을 흉내 낸 상태로 싣는다(판이 다시 맞출 때 "에이전트 없음"으로 보고 끝남으로 두지 않게). 아니면 지켜보기만 한다
   async _scanTrust() {
     for (const t of this.model.live()) {
+      if (!this._watching) return;
       const kind = t.labels && t.labels[LABEL.agent];
       if (!t.status && SCREEN_STATUS_KINDS.has(kind)) { // P298: 백엔드가 다시 떴다. 화면으로 상태를 읽어 싣고 지켜보기를 다시 건다
         let text = '';
         try { text = String((await this.call('terminal.read', { terminal: t.address, lines: 0 }, 5000)).text || ''); } catch {}
+        if (!this._watching) return;
+        const cur = this.model.terms.get(t.address);
+        if (!cur || !isLive(cur) || cur.status) continue;
         const state = hermesStateOf(text);
-        if (state) { this.model.terms.set(t.address, { ...t, status: { app: kind, state, synthetic: true, screen: true, ...(state === 'blocked' ? { kind: 'dialog', msg: 'Hermes dialog' } : {}) } }); this.model.everAgent.add(t.address); }
+        if (state) { this.model.terms.set(t.address, { ...cur, status: { app: kind, state, synthetic: true, screen: true, ...(state === 'blocked' ? { kind: 'dialog', msg: 'Hermes dialog' } : {}) } }); this.model.everAgent.add(t.address); }
         this._watchScreenStatus(t.address, kind);
         continue;
       }
       if (t.status || !TRUST_WATCH_KINDS.has(kind)) continue; // P208: Codex도
       let text = '';
       try { text = String((await this.call('terminal.read', { terminal: t.address, lines: 0 }, 5000)).text || ''); } catch {}
-      if (trustDialogOf(kind, text)) { this.model.terms.set(t.address, { ...t, status: { ...trustStatusOf(kind) } }); this.model.everAgent.add(t.address); this.log(`trust dialog in ${t.address} on connect: reporting blocked`); }
+      if (!this._watching) return;
+      const cur = this.model.terms.get(t.address);
+      if (!cur || !isLive(cur) || cur.status) continue;
+      if (trustDialogOf(kind, text)) { this.model.terms.set(t.address, { ...cur, status: { ...trustStatusOf(kind) } }); this.model.everAgent.add(t.address); this.log(`trust dialog in ${t.address} on connect: reporting blocked`); }
       else this._watchTrust(t.address, Date.now(), kind);
     }
   }
