@@ -76,6 +76,7 @@ test('P192 승인 방식: 판의 권한 모드 → AGY 인자(manual 없음, pla
 
 test('P192 호출자: AGY는 모델·노력 수준·승인 방식·추가 인자 칸. 노력·승인은 AGY 인자로 붙고 추가 인자에 같은 것이 있으면 붙이지 않는다', () => {
   assert.deepEqual(HARNESSES.agy.fields, ['startCommand', 'model', 'effort', 'permissionMode', 'args']);
+  assert.deepEqual(HARNESSES.agy.models, ['gemini-4-neon-medium', 'gemini-helium-medium']);
   const l = normalizeLauncher({ name: 'AGY flash', harness: 'agy', model: 'gemini-3.8-flash-low', effort: 'high', permissionMode: 'bypassPermissions', args: '--sandbox' });
   assert.equal(l.effort, 'high'); assert.equal(l.permissionMode, 'bypassPermissions');
   const r = resolveLauncher(l);

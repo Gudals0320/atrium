@@ -27,6 +27,7 @@ export const TIDY_TIMEOUT_MS = 90_000;
 export const TIDY_MIN_GAP_MS = 20_000; // 세션마다 부르는 사이
 export const JUDGE_SHARE = 2 / 3; // 시간당 상한 가운데 카드 답 가리기가 쓸 수 있는 몫
 export const TIDY_HARNESSES = ['claude', 'codex', 'agy'];
+export const AGY_PROMPT_MAX = 24_000; // Windows CreateProcessW 명령줄 한도(32,767자, 이스케이프 여유 포함) 안의 AGY -p 프롬프트 상한
 const QUESTION_MAX = 200, OPTION_MAX = 40, CONTEXT_MAX = 300, CMD_MAX = 500, CMDS_MAX = 6, WHEN_MAX = 120;
 
 const HANGUL = /[\uAC00-\uD7A3]/;
@@ -143,15 +144,60 @@ export function codexTidyArgs({ model, effort, outFile }) {
   return ['exec', '--skip-git-repo-check', '--ephemeral', '--sandbox', 'read-only', '--color', 'never', ...(model && !isClaudeModel(model) ? ['--model', model] : []),
     ...(effort ? ['-c', 'model_reasoning_effort=' + (effort === 'max' || effort === 'xhigh' ? 'high' : effort)] : []), '--output-last-message', q(outFile), '-'];
 }
-// AGY: agy -p(텍스트 출력, 슬래시 명령 끔, 읽기 전용 --sandbox --mode plan).
+// Windows CreateProcessW 명령줄 한도 안에 들게 AGY -p 프롬프트를 안전하게 줄인다.
+// tidyPrompt(<<<REPLY…REPLY>>>)와 card-answer(DATA:\n{…})는 구조·JSON이 깨지지 않게 본문만 줄인다.
+export function clipAgyPrompt(prompt, max = AGY_PROMPT_MAX) {
+  const s = String(prompt ?? '');
+  if (s.length <= max) return s;
+  const rStart = s.indexOf('<<<REPLY\n');
+  const rEnd = rStart >= 0 ? s.lastIndexOf('\nREPLY>>>') : -1;
+  if (rStart >= 0 && rEnd > rStart + 9) {
+    const head = s.slice(0, rStart + 9);
+    const tail = s.slice(rEnd);
+    const budget = max - head.length - tail.length;
+    if (budget > 16) return head + '…' + s.slice(rStart + 9, rEnd).slice(-(budget - 1)) + tail;
+  }
+  const dIdx = s.lastIndexOf('\nDATA:\n');
+  if (dIdx >= 0) {
+    const prefix = s.slice(0, dIdx + 7);
+    const budget = max - prefix.length;
+    if (budget > 16) {
+      try {
+        const data = JSON.parse(s.slice(dIdx + 7));
+        if (isObj(data)) {
+          let out = JSON.stringify(data);
+          for (let pass = 0; pass < 2 && out.length > budget; pass++) {
+            for (const key of ['agent_reply', 'human_message', 'agent_message_before']) {
+              if (out.length <= budget) break;
+              if (typeof data[key] !== 'string' || data[key].length <= 64) continue;
+              const excess = out.length - budget;
+              const target = Math.max(64, data[key].length - excess - 16);
+              const half = Math.floor(target / 2);
+              data[key] = data[key].slice(0, half) + '\n…\n' + data[key].slice(-(target - half));
+              out = JSON.stringify(data);
+            }
+          }
+          if (out.length <= budget) return prefix + out;
+        }
+      } catch {}
+    }
+  }
+  if (max <= 3) return s.slice(0, Math.max(0, max));
+  const head = Math.floor((max - 3) * 0.6);
+  const tail = max - 3 - head;
+  return s.slice(0, head) + '\n…\n' + (tail > 0 ? s.slice(-tail) : '');
+}
+// AGY: 텍스트 출력, 슬래시 명령 끔, 읽기 전용 --sandbox, 프롬프트는 맨 뒤 -p <prompt>.
+//   - AGY 1.6.7은 `-p` 바로 뒤 인자를 프롬프트로 삼고(`-p --output-format`이면 exit_2), `-p ""` + stdin은 empty prompt로 exit_1이다.
+//   - `--disable-slash-commands`와 `--mode plan`을 함께 주면 경고만 출력하므로 `--mode plan`은 뺀다.
 //   - isClaudeModel(model)(기본값 haiku 등)이면 --model을 빼 AGY 기본 모델로 돌린다.
-//   - AGY 1.5.x는 단계가 붙은 모델 ID(gemini-4-neon-medium)와 --effort를 함께 주면 모델을 버리므로 agyModelArg로 단계를 뗀다.
-//   - agy -p에는 --system-prompt가 없어 system이 있으면 stdin 앞머리에 붙이고, 격리 HOME/USERPROFILE(<dir>/agy-home)에서 돌려
+//   - 단계가 붙은 모델 ID(gemini-4-neon-medium 등)와 --effort를 함께 주면 모델을 버리므로 agyModelArg로 단계를 뗀다.
+//   - --system-prompt가 없어 system이 있으면 프롬프트 앞머리에 붙이고, 격리 HOME/USERPROFILE(<dir>/agy-home)에서 돌려
 //     사용자 대화 목록·MCP를 건드리지 않는다(usage-probe.mjs probeAgy와 같은 방식).
-export function agyTidyArgs({ model, effort } = {}) {
+export function agyTidyArgs({ model, effort, prompt } = {}) {
   const effortArgs = effort && AGY_EFFORTS.includes(effort) ? ['--effort', effort] : [];
   const modelArgs = model && !isClaudeModel(model) ? ['--model', agyModelArg(model, effortArgs)] : [];
-  return ['-p', '--output-format', 'text', '--disable-slash-commands', '--sandbox', '--mode', 'plan', ...modelArgs, ...effortArgs];
+  return ['--output-format', 'text', '--disable-slash-commands', '--sandbox', ...modelArgs, ...effortArgs, ...(prompt != null ? ['-p', String(prompt)] : [])];
 }
 // 한 번 부른다 → { ok, raw, ms, tokensIn, tokensOut, costUsd, error }. prompt·system을 주면 그 글로 부른다(카드 답 가리기, card-answer.mjs)
 export async function callTidyModel({ harness = 'claude', model = 'haiku', effort = 'low', text, prompt = null, system = undefined, lang = DEFAULT_LANG, dir, command = null, projectsDir = path.join(os.homedir(), '.claude', 'projects'), env = probeEnv(), timeoutMs = TIDY_TIMEOUT_MS, run = runOnce, which = null, now = () => Date.now() }) {
@@ -161,10 +207,11 @@ export async function callTidyModel({ harness = 'claude', model = 'haiku', effor
   if (harness === 'agy') {
     const cp = which ? commandPlan(command || 'agy', env, which) : run === runOnce ? commandPlan(command || 'agy', env, findCommand) : { file: command || 'agy', shell: false };
     if (cp.missing) return { ok: false, error: 'missing', ms: now() - t0 };
+    if (cp.shell) return { ok: false, error: 'unsupported_shell', ms: now() - t0 }; // 자유 텍스트를 -p 인자로 넘기므로 .cmd/.bat 셸 실행은 인젝션 방지를 위해 차단한다
     const home = path.join(dir, 'agy-home'); fs.mkdirSync(home, { recursive: true });
-    const agyInput = system ? `${system}\n\n${input}` : input;
+    const agyInput = clipAgyPrompt(system ? `${system}\n\n${input}` : input);
     let r;
-    try { r = await run(cp.file, agyTidyArgs({ model, effort }), { cwd: home, env: { ...env, HOME: home, USERPROFILE: home }, timeoutMs, shell: cp.shell, input: agyInput }); }
+    try { r = await run(cp.file, agyTidyArgs({ model, effort, prompt: agyInput }), { cwd: home, env: { ...env, HOME: home, USERPROFILE: home }, timeoutMs, shell: false }); }
     finally { pruneAgyLogs(home, now()); }
     const ms = now() - t0;
     if (!r || r.code === -2) return { ok: false, error: 'timeout', ms };

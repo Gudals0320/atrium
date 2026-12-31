@@ -10,9 +10,9 @@ import { EventEmitter } from 'node:events';
 import { Store } from '../src/store.mjs';
 import { newRuntime } from '../src/state.mjs';
 import { Decisions, AUTO_FRESH_MS } from '../src/decisions.mjs';
-import { TodoTidy } from '../src/todo-tidy.mjs';
+import { TodoTidy, callTidyModel } from '../src/todo-tidy.mjs';
 import { ASK_OPEN_MAX } from '../src/cli-contract.mjs';
-import { ruleAnswers, judgePrompt, parseJudge, WHY } from '../src/card-answer.mjs';
+import { ruleAnswers, judgePrompt, parseJudge, JUDGE_SYSTEM, WHY } from '../src/card-answer.mjs';
 import { fakeJudge } from './card-judge-fake.mjs';
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -82,6 +82,31 @@ test('봇 차례: 할 일 정리와 시간당 상한을 함께 쓰고, 꺼짐·�
   assert.equal((await t.judge({ prompt: 'r', system: 's' })).fallback, 'cap'); assert.equal(t.blocked('x'), 'cap', '할 일 정리도 같은 상한');
   clock += 3600_001; conf = { ...conf, todoTidyMode: 'off' };
   assert.equal((await t.judge({ prompt: 'p', system: 's' })).fallback, 'off');
+});
+
+test('봇 차례(AGY): card-answer judge 경로가 AGY callTidyModel(-p 인자)과 연동되어 판정을 파싱한다', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-agy-judge-'));
+  try {
+    let seen = null;
+    const run = async (cmd, args, o) => {
+      seen = { cmd, args, o };
+      return { code: 0, out: JSON.stringify({ cards: [{ n: 1, verdict: 'answered', quote: 'A안으로 진행해줘', why: 'chose' }] }) };
+    };
+    const t = new TodoTidy({
+      settings: () => ({ todoTidyMode: 'on', todoTidyKind: 'agy', todoTidyModel: 'gemini-helium-medium', todoTidyEffort: 'medium', todoTidyPerHour: 30 }),
+      dir,
+      call: (opts) => callTidyModel({ ...opts, run }),
+    });
+    const prompt = judgePrompt('text', { cards: [card({ options: ['A안', 'B안'] })], before: '어느 쪽으로 할까요?', text: 'A안으로 진행해줘' });
+    const r = await t.judge({ prompt, system: JUDGE_SYSTEM });
+    assert.equal(r.fallback, undefined);
+    assert.equal(r.harness, 'agy');
+    assert.equal(seen.o.input, undefined, 'AGY는 stdin 대신 -p 인자를 쓴다');
+    assert.equal(seen.args.at(-2), '-p');
+    assert.equal(seen.args.at(-1), `${JUDGE_SYSTEM}\n\n${prompt}`);
+    const parsed = parseJudge('text', r.raw, { n: 1, text: 'A안으로 진행해줘' });
+    assert.deepEqual(parsed.list, [{ verdict: 'answered', why: 'chose', close: 'answered' }]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 // ---------- 판에서 ----------

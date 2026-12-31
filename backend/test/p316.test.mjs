@@ -9,7 +9,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { findAsks, findAsk, findProceed, proceedOf, findListChecks, mayAsk, PROCEED_OPTIONS } from '../src/auto-ask.mjs';
-import { parseTidy, jsonOf, cmdInText, tidyPrompt, claudeTidyArgs, codexTidyArgs, agyTidyArgs, callTidyModel, pickTidyHarness, TodoTidy, TIDY_TEXT_MAX, isClaudeModel } from '../src/todo-tidy.mjs';
+import { parseTidy, jsonOf, cmdInText, tidyPrompt, claudeTidyArgs, codexTidyArgs, agyTidyArgs, clipAgyPrompt, AGY_PROMPT_MAX, callTidyModel, pickTidyHarness, TodoTidy, TIDY_TEXT_MAX, isClaudeModel } from '../src/todo-tidy.mjs';
 import { probeEnv } from '../src/usage-probe.mjs';
 import { Store } from '../src/store.mjs';
 import { newRuntime } from '../src/state.mjs';
@@ -191,36 +191,61 @@ test('P316 설정: 할 일 정리 칸이 에이전트 표에 켜지고 값 검�
   assert.equal(resolved.todoTidyEffort, 'low');
 });
 
-test('P316 AGY 하네스: 인자(단계 떼기·Claude 모델 빼기), 격리 HOME·system 앞머리, 오류, 자동 폴백', async () => {
-  // agyTidyArgs: Claude 모델 이름이면 --model 생략, --effort와 함께면 agyModelArg로 단계 떼기, 빈 effort면 --effort 생략
+test('P316 AGY 하네스: 인자(-p 맨 뒤·--mode plan 제거·단계 떼기·Claude 모델 빼기), 격리 HOME·프롬프트 길이 보정, 오류, 자동 폴백', async () => {
+  // agyTidyArgs: prompt 생략 시 하위 호환(옵션만, -p 없음), prompt 지정 시 -p <prompt> 맨 뒤, --mode plan 미포함
   const aClaude = agyTidyArgs({ model: 'haiku', effort: 'low' });
-  for (const x of ['-p', '--output-format', 'text', '--disable-slash-commands', '--sandbox', '--mode', 'plan']) assert.ok(aClaude.includes(x), x);
+  assert.deepEqual(aClaude, ['--output-format', 'text', '--disable-slash-commands', '--sandbox', '--effort', 'low']);
   assert.ok(!aClaude.includes('--model'), 'Claude 모델 이름이면 AGY 기본 모델');
-  assert.equal(aClaude[aClaude.indexOf('--effort') + 1], 'low');
-  const aWithEffort = agyTidyArgs({ model: 'gemini-4-neon-medium', effort: 'low' });
-  assert.equal(aWithEffort[aWithEffort.indexOf('--model') + 1], 'gemini-4-neon', '단계 붙은 ID + --effort면 단계를 뗀다');
-  assert.equal(aWithEffort[aWithEffort.indexOf('--effort') + 1], 'low');
-  const aNoEffort = agyTidyArgs({ model: 'gemini-4-neon-medium', effort: '' });
+  assert.ok(!aClaude.includes('--mode'), '--disable-slash-commands와 충돌하는 --mode plan은 넣지 않는다');
+  assert.ok(!aClaude.includes('-p'), 'prompt 미지정 시 -p를 넣지 않는다');
+  const aWithEffort = agyTidyArgs({ model: 'gemini-4-neon-medium', effort: 'low', prompt: 'HELLO' });
+  assert.deepEqual(aWithEffort, ['--output-format', 'text', '--disable-slash-commands', '--sandbox', '--model', 'gemini-4-neon', '--effort', 'low', '-p', 'HELLO']);
+  assert.equal(aWithEffort.at(-2), '-p', '-p는 인자 맨 뒤에 온다');
+  assert.notEqual(aWithEffort[aWithEffort.indexOf('-p') + 1], '--output-format', '--output-format이 -p의 값으로 먹히지 않는다');
+  const aHelium = agyTidyArgs({ model: 'gemini-helium-medium', effort: 'medium', prompt: 'P' });
+  assert.deepEqual(aHelium, ['--output-format', 'text', '--disable-slash-commands', '--sandbox', '--model', 'gemini-helium', '--effort', 'medium', '-p', 'P']);
+  const aNoEffort = agyTidyArgs({ model: 'gemini-4-neon-medium', effort: '', prompt: 'P' });
   assert.equal(aNoEffort[aNoEffort.indexOf('--model') + 1], 'gemini-4-neon-medium', '--effort가 비면 단계 붙은 ID 그대로');
   assert.ok(!aNoEffort.includes('--effort'), '빈 effort는 --effort를 넘기지 않는다');
+  assert.deepEqual(aNoEffort.slice(-2), ['-p', 'P']);
 
-  // callTidyModel(harness: 'agy'): 격리 HOME/USERPROFILE, system 앞머리, 성공/오류/missing
+  // clipAgyPrompt: 상한 초과 시 tidyPrompt·DATA JSON 구조를 유지하며 안전하게 자른다
+  assert.equal(clipAgyPrompt('short', 100), 'short');
+  const longTidy = tidyPrompt('x'.repeat(3000) + 'TAIL_END', 'ko');
+  const clippedTidy = clipAgyPrompt(longTidy, 3200);
+  assert.ok(clippedTidy.length <= 3200);
+  assert.ok(clippedTidy.includes('<<<REPLY\n') && clippedTidy.endsWith('\nREPLY>>>') && clippedTidy.includes('TAIL_END'));
+  const longJudge = 'Header\nDATA:\n' + JSON.stringify({ cards: [{ n: 1, question: '계속할까요?' }], human_message: 'h'.repeat(1500), agent_reply: 'a'.repeat(1500) });
+  const clippedJudge = clipAgyPrompt(longJudge, 600);
+  assert.ok(clippedJudge.length <= 600);
+  assert.doesNotThrow(() => JSON.parse(clippedJudge.slice(clippedJudge.lastIndexOf('\nDATA:\n') + 7)), 'DATA JSON이 깨지지 않는다');
+  assert.ok(clipAgyPrompt('z'.repeat(AGY_PROMPT_MAX + 500)).length <= AGY_PROMPT_MAX);
+
+  // callTidyModel(harness: 'agy'): 격리 HOME/USERPROFILE, system+input을 -p 인자로 전달(stdin 미사용), JSON 응답 파싱, 오류/missing
   const dir = tmp();
   let seen = null;
-  const run = async (cmd, args, o) => { seen = { cmd, args, o }; return { code: 0, out: '{"cards":[]}' }; };
-  const r = await callTidyModel({ harness: 'agy', model: 'gemini-4-neon-medium', effort: 'low', prompt: 'USER_PROMPT', system: 'SYS_PROMPT', dir, env: { PATH: 'x' }, run });
+  const run = async (cmd, args, o) => { seen = { cmd, args, o }; return { code: 0, out: '{"cards":[{"kind":"decide","question":"이대로 진행할까요?","options":["진행","보류"],"waiting":true}]}' }; };
+  const r = await callTidyModel({ harness: 'agy', model: 'gemini-helium-medium', effort: 'medium', prompt: 'USER_PROMPT', system: 'SYS_PROMPT', dir, env: { PATH: 'x' }, run });
   assert.equal(r.ok, true);
-  assert.equal(r.raw, '{"cards":[]}');
   assert.equal(r.tokensIn, null); assert.equal(r.tokensOut, null); assert.equal(r.costUsd, null);
+  const parsed = parseTidy(r.raw, '', 'ko');
+  assert.equal(parsed.cards.length, 1);
+  assert.equal(parsed.cards[0].question, '이대로 진행할까요?');
   const expectedHome = path.join(dir, 'agy-home');
   assert.equal(seen.cmd, 'agy');
   assert.equal(seen.o.cwd, expectedHome);
   assert.equal(seen.o.env.HOME, expectedHome);
   assert.equal(seen.o.env.USERPROFILE, expectedHome);
-  assert.equal(seen.o.input, 'SYS_PROMPT\n\nUSER_PROMPT', 'system이 있으면 stdin 앞머리에 붙인다');
+  assert.equal(seen.o.input, undefined, 'AGY는 stdin이 아니라 -p 인자로 프롬프트를 받는다');
+  assert.deepEqual(seen.args.slice(-2), ['-p', 'SYS_PROMPT\n\nUSER_PROMPT'], 'system이 있으면 프롬프트 앞머리에 붙여 -p 인자로 넘긴다');
+  assert.equal(seen.args[seen.args.indexOf('--model') + 1], 'gemini-helium');
+  assert.equal(seen.args[seen.args.indexOf('--effort') + 1], 'medium');
   assert.equal((await callTidyModel({ harness: 'agy', text: 'x', dir, run: async () => ({ code: -2, out: '' }) })).error, 'timeout');
   assert.equal((await callTidyModel({ harness: 'agy', text: 'x', dir, run: async () => ({ code: 1, out: '' }) })).error, 'exit_1');
   assert.equal((await callTidyModel({ harness: 'agy', text: 'x', dir, which: () => null, run })).error, 'missing');
+  let shellCalled = false;
+  assert.equal((await callTidyModel({ harness: 'agy', text: 'x', dir, which: () => 'C:\\bin\\agy.cmd', run: async () => { shellCalled = true; return { code: 0, out: '' }; } })).error, 'unsupported_shell');
+  assert.equal(shellCalled, false, '.cmd/.bat 래퍼는 셸 인젝션 방지를 위해 실행하지 않는다');
   fs.rmSync(dir, { recursive: true, force: true });
 
   // pickTidyHarness & TodoTidy: 기본값 claude가 없고 agy만 깔렸으면 conf/ask/judge 모두 agy로 동작
