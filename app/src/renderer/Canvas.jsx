@@ -664,7 +664,13 @@ export function Canvas() {
   const face = useStore((st) => faceOf(st.settings)), termOnce = useStore((st) => st.termOnce);
   const talksOpen = useStore((st) => st.talksOpen);
   useEffect(() => { recompute(); }, [face, termOnce, talksOpen, recompute]);
-  useEffect(() => { const t = setInterval(() => recompute(), HOLD_MS + 100); window.addEventListener('resize', () => schedule()); return () => clearInterval(t); }, [recompute, schedule]);
+  useEffect(() => {
+    const t = setInterval(() => recompute(), HOLD_MS + 100);
+    const onResize = () => schedule();
+    window.addEventListener('resize', onResize);
+    return () => { clearInterval(t); window.removeEventListener('resize', onResize); };
+  }, [recompute, schedule]);
+  useEffect(() => () => { clearTimeout(timer.current); clearTimeout(releaseTimer.current); clearTimeout(saveVp.current); }, []);
   // P324: 판이 멈추면(zoom-var.js 멈춘 화면 값) 한 번에: 판 테두리·둘레·말풍선의 --inv 띠(lib/view-settle.js invBand, 노드마다 쓰지 않고 판 하나에),
   //   고정 글자가 읽히지 않을 만큼 먼지(data-text=far: 영역 이름표의 글을 숨긴다), 터미널 붙이기를 노드 얼굴이 바뀌는 때에 맞춘다
   useEffect(() => {

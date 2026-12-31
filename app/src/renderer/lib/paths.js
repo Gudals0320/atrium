@@ -299,11 +299,12 @@ export async function linePathHits({ y, line: L, lineAt, bases = [], home = null
   return out;
 }
 
-// 확장자(점 없이, 소문자). 없으면 ''
+// 확장자(점 없이, 소문자). 없으면 ''. Windows ShellExecuteW는 선행 점 실행 파일(.bat, .cmd, .exe 등)도 실행하므로 '.'·'..'가 아닌 한 i >= 0을 본다
 export function extOf(p) {
   const base = String(p || '').split(/[\\/]/).pop();
+  if (!base || base === '.' || base === '..') return '';
   const i = base.lastIndexOf('.');
-  return i > 0 ? base.slice(i + 1).toLowerCase() : '';
+  return i >= 0 ? base.slice(i + 1).toLowerCase() : '';
 }
 
 // P393 Q2(리드 해석): (a) 늘 탐색기에서 고른 채 보이기만(실행 파일·설치 파일·바로 가기 등)
@@ -316,7 +317,15 @@ export const INTERPRETERS = new Set(['wscript', 'cscript', 'mshta', 'py', 'pyw',
 export function commandExe(cmd) {
   const s = String(cmd || '').trim();
   if (!s) return null;
-  const first = s[0] === '"' ? s.slice(1, s.indexOf('"', 1) > 0 ? s.indexOf('"', 1) : undefined) : s.split(/\s+/)[0];
+  let first;
+  if (s[0] === '"') {
+    const end = s.indexOf('"', 1);
+    first = end > 0 ? s.slice(1, end) : s.slice(1);
+  } else {
+    const m = /^(.+?\.exe)(?=\s|$)/i.exec(s);
+    if (!m) return null;
+    first = m[1];
+  }
   const base = first.split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, '');
   return base || null;
 }

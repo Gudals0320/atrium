@@ -70,26 +70,33 @@ async function openMic(onPcm) {
   let stream;
   try { stream = await md.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
   catch (e) { throw Object.assign(new Error(e && e.message || 'mic'), { code: (e && e.name) || 'denied' }); }
-  const AC = window.AudioContext || window.webkitAudioContext;
-  const ctx = new AC();
-  try { if (ctx.state === 'suspended') await ctx.resume(); } catch {}
-  const src = ctx.createMediaStreamSource(stream);
-  // ScriptProcessor: 따로 모듈 파일이 없어도 되고 iOS Safari에서도 돈다. 4096 표본(48kHz면 85ms)마다 보낸다
-  const proc = ctx.createScriptProcessor(4096, 1, 1);
-  proc.onaudioprocess = (e) => { try { onPcm(toPcm16(e.inputBuffer.getChannelData(0), ctx.sampleRate)); } catch {} };
-  src.connect(proc);
-  proc.connect(ctx.destination); // Chromium은 출력에 이어야 처리가 돈다(출력은 비어 있어 소리는 나지 않는다)
-  let closed = false;
-  return {
-    rate: ctx.sampleRate,
-    close() {
-      if (closed) return;
-      closed = true;
-      try { proc.onaudioprocess = null; proc.disconnect(); src.disconnect(); } catch {}
-      for (const tr of stream.getTracks()) try { tr.stop(); } catch {}
-      try { ctx.close(); } catch {}
-    },
-  };
+  let ctx = null;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    ctx = new AC();
+    try { if (ctx.state === 'suspended') await ctx.resume(); } catch {}
+    const src = ctx.createMediaStreamSource(stream);
+    // ScriptProcessor: 따로 모듈 파일이 없어도 되고 iOS Safari에서도 돈다. 4096 표본(48kHz면 85ms)마다 보낸다
+    const proc = ctx.createScriptProcessor(4096, 1, 1);
+    proc.onaudioprocess = (e) => { try { onPcm(toPcm16(e.inputBuffer.getChannelData(0), ctx.sampleRate)); } catch {} };
+    src.connect(proc);
+    proc.connect(ctx.destination); // Chromium은 출력에 이어야 처리가 돈다(출력은 비어 있어 소리는 나지 않는다)
+    let closed = false;
+    return {
+      rate: ctx.sampleRate,
+      close() {
+        if (closed) return;
+        closed = true;
+        try { proc.onaudioprocess = null; proc.disconnect(); src.disconnect(); } catch {}
+        for (const tr of stream.getTracks()) try { tr.stop(); } catch {}
+        try { ctx.close(); } catch {}
+      },
+    };
+  } catch (e) {
+    for (const tr of stream.getTracks()) try { tr.stop(); } catch {}
+    if (ctx) try { ctx.close(); } catch {}
+    throw e;
+  }
 }
 
 // 녹음 훅. text·setText: 입력칸 글 상태, taRef: 입력칸. inline: 미확정 글을 입력칸 안에 넣는가
@@ -205,13 +212,14 @@ export function useVoice({ text, setText: setNow, taRef, inline = true, context 
       else if (r.current.pre.length < PRE_BUFFER_MAX) r.current.pre.push(pcm);
     };
     try {
-      v.mic = await openMic(onPcm);
-      if (gen !== v.gen) { if (v.mic) v.mic.close(); v.mic = null; return; }
+      const mic = await openMic(onPcm);
+      if (gen !== v.gen) { mic.close(); return; }
+      v.mic = mic;
       if (ending) { await Promise.race([ending, new Promise((res) => setTimeout(res, ENDING_WAIT_MS))]); if (gen !== v.gen) return; }
       let ctx = null; try { ctx = ctxRef.current ? ctxRef.current() : null; } catch {}
       const res = await api.call('voice.start', ctx ? { context: ctx } : {});
-      setLoading(res && res.phase === 'loading');
       if (gen !== v.gen) { api.call('voice.stop', { id: res.id }).catch(() => {}); return; }
+      setLoading(res && res.phase === 'loading');
       v.reg = voiceEdit(base, textRef.current, voiceStart(base, caret)); // 기다리는 사이 친 글이 있으면 자리를 맞춘다
       v.known = textRef.current;
       v.id = res.id;

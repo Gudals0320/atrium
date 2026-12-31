@@ -153,6 +153,7 @@ export function TerminalView({ sessionId, width, height, onActivate, onInput, fo
     const offLinks = attachTermLinks(term, host, { log: (name, d) => perfLog(name, { sessionId, ...d }), pathBases, isRemote }); // P283
 
     let renderer = webgl === false ? 'dom' : budget.acquire(sessionId);
+    let acquired = renderer === 'webgl';
     st.renderer = renderer;
     perfLog('term_mount', { sessionId, renderer, used: budget.used });
     if (renderer === 'webgl') {
@@ -162,7 +163,8 @@ export function TerminalView({ sessionId, width, height, onActivate, onInput, fo
           perfLog('webgl_context_loss', { sessionId, alive: st.alive });
           // 컨텍스트를 잃은 터미널은 DOM으로 그린다. 정리 중 오류가 나도 그 터미널 안에서 끝낸다(E5 2.5)
           try { gl.dispose(); } catch (e) { perfLog('webgl_dispose_error', { sessionId, message: e.message }); window.mt.log(`webgl dispose error ${sessionId}: ${e.stack || e.message}`); }
-          budget.release(sessionId, { contextLost: true });
+          if (!st.alive) return;
+          if (acquired) { acquired = false; budget.release(sessionId, { contextLost: true }); }
           st.renderer = 'dom'; if (st.unsharp) st.unsharp('context-loss'); // P65: DOM 렌더러는 배율 1 값으로
           setTerminal(sessionId, { renderer: 'dom', contextLost: true });
           window.mt.log(`webgl context lost ${sessionId}`);
@@ -179,7 +181,7 @@ export function TerminalView({ sessionId, width, height, onActivate, onInput, fo
           };
         } else window.mt.log(`webgl canvas sizing hook not found ${sessionId}: sharp rendering off`);
         st.glHooked = !!(r && r._setCanvasDevicePixelDimensions);
-      } catch (e) { budget.release(sessionId); renderer = 'dom'; st.renderer = 'dom'; window.mt.log(`webgl failed ${sessionId}: ${e.message}`); }
+      } catch (e) { if (acquired) { acquired = false; budget.release(sessionId); } renderer = 'dom'; st.renderer = 'dom'; window.mt.log(`webgl failed ${sessionId}: ${e.message}`); }
     }
 
     // P65: 선명하게 그리기. xterm이 보는 DPR(coreBrowserService.dpr)을 터미널마다 바꿔 WebGL 캔버스를 화면 장치 픽셀에 맞춘 해상도로 그린다.
@@ -288,9 +290,10 @@ export function TerminalView({ sessionId, width, height, onActivate, onInput, fo
     // P42·P125: 고른 글 전체(화면 밖으로 나간 부분까지)를 복사한다. 선택은 남긴다(clearsSelection: 복사로는 지우지 않음)
     // P406: 고른 글에 표가 있으면 Markdown 표로 바꿔 복사한다(lib/term-table.js). 원래 글 몸짓(wantsRaw)이면 그대로
     function copySel(how, { shiftKey = false } = {}) {
+      if (!sel.has() || !copyText(sel.text()).trim()) return;
       const { text, table } = copyPayload(sel.lines(), { raw: wantsRaw({ how, shiftKey }) });
       const lost = sel.lost; // P409: 고르는 동안 겹친 줄 없이 넘어간 프레임이 있었다
-      navigator.clipboard.writeText(text).then(() => { perfLog('term_copy', { sessionId, chars: text.length, how, table, lost }); flash(lost ? 'termGap.copied' : table ? 'termTable.copied' : 'terminal.copied'); }, (err) => { window.mt.log(`clipboard write failed ${sessionId}: ${err && err.message}`); flash('termSelect.copyFail'); });
+      writeClipboard(text).then(() => { perfLog('term_copy', { sessionId, chars: text.length, how, table, lost }); flash(lost ? 'termGap.copied' : table ? 'termTable.copied' : 'terminal.copied'); }, (err) => { window.mt.log(`clipboard write failed ${sessionId}: ${err && err.message}`); flash('termSelect.copyFail'); });
     }
     st.sel = sel;
     // P151: 손가락 고르기. 복사는 막대에서 하고(클립보드 API, 안 되면 execCommand), 복사하면 고르기를 끝낸다
@@ -421,6 +424,7 @@ export function TerminalView({ sessionId, width, height, onActivate, onInput, fo
     // 빠른 출력이 한 프레임에 지나가거나(화면에 한 번도 안 보인 줄), cls·크기 바뀜으로 판 안 기록이 터미널 기록과 어긋났다.
     // 출력이 멈추면(그리고 고르는 중이나 위로 올려 보는 중이 아니면) 터미널 기록으로 다시 맞춘다: 지금 화면을 칸 그대로 적어 두고 reset 뒤 기록 + 화면
     const resync = async () => {
+      if (!st.alive) return;
       st.stale = false;
       const h = await readHistory(rowsOf(shadow));
       if (!st.alive || !h.ansi) { perfLog('term_history_resync', { sessionId, lines: h.lines, above: h.above, skipped: true }); return; }
@@ -438,16 +442,17 @@ export function TerminalView({ sessionId, width, height, onActivate, onInput, fo
     };
     const markStale = () => { st.stale = true; clearTimeout(st.syncTimer); st.syncTimer = setTimeout(trySync, 500); };
     const shellFrame = async (f, bytes, t0) => {
+      if (!st.alive) return;
       const first = !st.wrote; st.wrote = true;
       if (first || bytes.length >= 16000) step('fw0', { b: bytes.length, c: f.width || term.cols, r: f.height || term.rows }); // P86: 첫 프레임(과 큰 프레임) 쓰기 전
       let resized = false;
-      if (f.width && f.height && (f.width !== shadow.cols || f.height !== shadow.rows)) { await writeP(shadow, '\x1b[3J'); shadow.resize(f.width, f.height); resized = true; } // P409: 기록을 비우고 바꾼다(줄이 늘 때 기록 줄을 화면으로 끌어오지 않게)
+      if (f.width && f.height && (f.width !== shadow.cols || f.height !== shadow.rows)) { await writeP(shadow, '\x1b[3J'); if (!st.alive) return; shadow.resize(f.width, f.height); resized = true; } // P409: 기록을 비우고 바꾼다(줄이 늘 때 기록 줄을 화면으로 끌어오지 않게)
       const before = resized ? null : rowsOf(shadow);
       const base0 = shadow.buffer.active.baseY;
       await writeP(shadow, bytes);
       if (!st.alive) return;
       const selfScroll = resized ? 0 : shadow.buffer.active.baseY - base0; // P409
-      if (shadow.buffer.active.baseY > SHADOW_TRIM) await writeP(shadow, '\x1b[3J');
+      if (shadow.buffer.active.baseY > SHADOW_TRIM) { await writeP(shadow, '\x1b[3J'); if (!st.alive) return; }
       const after = rowsOf(shadow);
       if (f.width && f.height && (f.width !== term.cols || f.height !== term.rows)) { const d = capDims({ cols: f.width, rows: f.height }, isWeb); term.resize(d.cols, d.rows); st.applyScale(); } // P86: 웹은 상한
       if (history === 'wait') { history = 'done'; await prefill(after); if (!st.alive) return; }
@@ -457,7 +462,7 @@ export function TerminalView({ sessionId, width, height, onActivate, onInput, fo
         const how = shellFrameAction({ selfScroll, shift: s.d, big: !s.d && bigChange(before, after) }); // P409: 스스로 굴러간 프레임은 그대로 쓴다(영역을 또 올리면 같은 줄이 두 번 들어간다)
         // 영역을 올려 밀려난 줄을 scrollback으로 보낸 뒤, 화면은 그림자(터미널 서버의 새 화면)를 칸 그대로 다시 쓴다.
         // 터미널 프레임은 서버의 앞 화면에서 바뀐 칸만 쓰므로, 올린 화면에 그대로 쓰면 글이 깨진다. 그 뒤 프레임을 써도 같은 칸을 같은 글로 쓸 뿐이다
-        if (how === 'scroll') { const sb = shadow.buffer.active; term.write(scrollUpSeq(s.d, s.hi, term.rows) + serializeScreen(sb, { base: sb.baseY, rows: shadow.rows, cols: shadow.cols, cursorX: sb.cursorX, cursorY: sb.cursorY, cell: sb.getNullCell() })); }
+        if (how === 'scroll') term.write(scrollUpSeq(s.d, s.hi, term.rows) + shadowScreen());
         else if (how === 'stale') markStale();
       }
       term.write(bytes, () => { onWritten(t0); if (first) requestAnimationFrame(() => step('fw1', { cells: cellsOf(term), dom: document.getElementsByTagName('*').length, sb: term.buffer.active.length })); }); // P86: 쓰고 그린 뒤(sb: 기록 줄 수)
@@ -564,7 +569,7 @@ export function TerminalView({ sessionId, width, height, onActivate, onInput, fo
       clearTimeout(st.syncTimer);
       if (shadow) shadow.dispose();
       api.call('terminal.detach', { session: sessionId }).catch(() => {});
-      budget.release(sessionId);
+      if (acquired) { acquired = false; budget.release(sessionId); }
       terms.delete(sessionId);
       setTerminal(sessionId, null);
       term.dispose();
@@ -583,10 +588,9 @@ export function TerminalView({ sessionId, width, height, onActivate, onInput, fo
 
   // 노드 크기가 바뀌면 패널 크기를 맞춘다(노드 크기 = 패널 크기, ARCH 7.2). 돌아온 프레임의 w·h로 xterm 크기가 바뀐다.
   useEffect(() => {
-    const st = ref.current;
-    if (!st.fit) return;
     const refit = () => {
-      if (!st.fit) return;
+      const st = ref.current;
+      if (!st || !st.alive || !st.fit) return;
       if (st.applyScale) st.applyScale(); // P47: 노드 크기가 바뀌면 비율도 다시
       const d0 = st.propose ? st.propose() : st.fit.proposeDimensions(); // P65: 배율 1 칸으로 잰다
       if (!d0) return;
@@ -598,6 +602,7 @@ export function TerminalView({ sessionId, width, height, onActivate, onInput, fo
       setTerminal(sessionId, { cols, rows });
       api.call('terminal.resize', { session: sessionId, cols, rows }).catch(() => {});
     };
+    if (!ref.current || !ref.current.fit) return undefined;
     // P17: 덩어리 분할선·바깥 크기로 여러 노드 크기가 한꺼번에 바뀌면 120ms 때 아직 자리가 덜 잡혀 한 줄 모자라게 잴 때가 있다. 한 번 더 잰다
     const t = setTimeout(refit, 120), t2 = setTimeout(refit, 600);
     // P47: 노드 크기 말고 터미널 칸의 크기가 바뀌어도(휴대폰 키 패드, 웹 화면의 다른 배치) 다시 잰다. 같은 크기면 refit이 아무것도 하지 않는다
@@ -606,7 +611,7 @@ export function TerminalView({ sessionId, width, height, onActivate, onInput, fo
     const ro = host && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => { clearTimeout(t3); t3 = setTimeout(refit, 120); }) : null;
     if (ro) ro.observe(host);
     return () => { clearTimeout(t); clearTimeout(t2); clearTimeout(t3); if (ro) ro.disconnect(); };
-  }, [sessionId, width, height, termScale]);
+  }, [sessionId, width, height, termScale, retry]);
 
   useEffect(() => {
     const st = ref.current;

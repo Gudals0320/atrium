@@ -90,7 +90,8 @@ function useConvo(id) {
   }, [id, st.phase]);
   const older = async () => {
     const s = ref.current;
-    if (busy.current.older || s.phase !== 'ok' || !s.more || s.firstSeq == null) return false;
+    if (busy.current.older) return 'busy';
+    if (s.phase !== 'ok' || !s.more || s.firstSeq == null) return false;
     busy.current.older = true;
     try {
       const r = await api.call('session.convo', { card: id, beforeSeq: s.firstSeq });
@@ -193,7 +194,7 @@ function ConvoBody({ cur: c, phone, useCard, Card, onOpenSession, onClose, sess 
     if (!b) return;
     stuck.current = b.scrollHeight - b.scrollTop - b.clientHeight < STICK;
     measure();
-    if (b.scrollTop < 60 && st.phase === 'ok' && st.more) { keep.current = { top: b.scrollTop, h: b.scrollHeight }; older().then((ok) => { if (!ok) keep.current = null; }); }
+    if (b.scrollTop < 60 && st.phase === 'ok' && st.more && !keep.current) { keep.current = { top: b.scrollTop, h: b.scrollHeight }; older().then((ok) => { if (ok === false) keep.current = null; }); }
   };
   const toBottom = () => { const b = box.current; if (b) { b.scrollTop = b.scrollHeight; stuck.current = true; measure(); } };
   const s = sess;

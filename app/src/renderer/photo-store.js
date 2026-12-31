@@ -20,7 +20,7 @@ let seq = 0;
 
 try { for (const [id, list] of Object.entries(unpackPhotos(ss() && ss().getItem(PHOTOS_KEY)))) all.set(id, list.map((p) => ({ ...p, id: ++seq, state: 'done' }))); } catch {}
 
-const pending = () => [...all.values()].some((l) => l.some((p) => p.state !== 'done'));
+const pending = () => [...all.values()].some((l) => l.some((p) => p.state === 'wait' || p.state === 'work'));
 function changed() {
   try { const st = ss(), v = packPhotos(all); if (st) { if (v) st.setItem(PHOTOS_KEY, v); else st.removeItem(PHOTOS_KEY); } } catch {}
   holdReload('photos', pending());

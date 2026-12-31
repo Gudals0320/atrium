@@ -45,16 +45,16 @@ export function onResync(m, full) {
 }
 export const canCancel = (d) => (d && typeof d.cancellable === 'boolean' ? d.cancellable : !!d && d.status === 'queued');
 
-// run: 조회 하나를 보낸다. gap 안에 다시 부르면 남은 때에 한 번
+// run: 조회 하나를 보낸다(fresh: 응답 시점에 이 요청이 여전히 최신·살아 있는지). gap 안에 다시 부르면 남은 때에 한 번
 export function detailFetcher(run, { gap = 1200 } = {}) {
-  let last = 0, timer = 0, dead = false;
+  let last = 0, timer = 0, dead = false, gen = 0;
   const later = new Set();
-  const fire = () => { timer = 0; if (dead) return; last = Date.now(); run(); };
+  const fire = () => { timer = 0; if (dead) return; last = Date.now(); const myGen = ++gen; run(() => !dead && myGen === gen); };
   const f = {
     now() { if (dead) return; clearTimeout(timer); const wait = gap - (Date.now() - last); if (wait > 0) timer = setTimeout(fire, wait); else fire(); },
     after(ms) { if (dead) return; const id = setTimeout(() => { later.delete(id); f.now(); }, ms); later.add(id); },
-    start() { dead = false; }, // 떠났다 돌아온 쪽("내 대화"의 옆 대화는 떠나도 붙어 있다): stop 뒤에는 이것을 불러야 다시 읽는다
-    stop() { dead = true; clearTimeout(timer); for (const id of later) clearTimeout(id); later.clear(); },
+    start() { dead = false; last = 0; }, // 떠났다 돌아온 쪽("내 대화"의 옆 대화는 떠나도 붙어 있다): stop·재연결 뒤에는 쿨다운을 비워 즉시 읽는다
+    stop() { dead = true; gen++; clearTimeout(timer); for (const id of later) clearTimeout(id); later.clear(); },
   };
   return f;
 }
