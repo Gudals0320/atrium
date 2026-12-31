@@ -13,6 +13,7 @@ import { shownRole } from './lib/roles.js'; // 하위의 역할(워커·모더�
 import { isPcCard, isLaneCard, laneCardView } from './lib/guard.js'; // P392: PC 전체 CPU 100% 판 카드, P502: 목표 레인 카드(물음은 판이 쓴 글, 단추는 미루기·무시)
 import { bootState } from './crash-watch.js'; // 감사 창 01: 가벼운 부팅이면 세션 화면을 저절로 되살리지 않는다
 import { homeOf, listOf, needsYou, heldByParent, tierNow, startTab, restoreOpen, PINS_KEY, TAB_KEY, OPEN_GROUPS_KEY, readList, choiceButtons, askClipped, askSig, uiFactor, pageBox, layScreen } from './lib/mobile.js';
+import { SESSIONS_VIEW_KEY, readSessionsView, buildMobileTree } from './lib/mobile-tree.js';
 import { kbOpenOf } from './lib/phone.js';
 import { ToastBox } from './Toast.jsx'; // P407
 import { IconMark } from './SchedMark.jsx'; // P407
@@ -40,6 +41,7 @@ import './phone.css';
 import './mobile.css';
 import { MachineChip } from './MachineChip.jsx'; // P447
 import { JumpBtn, ConvoJumpSheet } from './ConvoJump.jsx'; // u480f98: 할 일 카드 → 대화에서 보기(화면 가득 시트)
+import { DocViewer } from './DocViewer.jsx'; // 원격 웹·휴대폰 전달 문서 바로 보기
 
 const store = () => { try { return localStorage; } catch { return null; } };
 const SCALE_KEY = 'mt.phoneTermScale'; // 옛 휴대폰 화면과 같은 값
@@ -215,6 +217,7 @@ export function MobileApp() {
   return (
     <div className="mt-mp" ref={rootRef} data-role="mp" data-tab={tab} data-view={s ? 'session' : tab}>
       <ConvoJumpSheet useCard={useMpCard} Card={MpJumpCard} useSess={useMpRow} onOpenSession={(id) => go(id)} />
+      <DocViewer />
       {s && !conv ? <SessionScreen key={s.sessionId} s={s} onBack={() => go(null)} onGo={(id) => go(id, { replace: true })} needIds={home.needs.map((x) => x.sessionId)} bump={bump} scale={scale} />
         : (
           <>
@@ -487,38 +490,151 @@ function Row({ s, ws, now, onOpen, showWs = false, star = false, todo = 0 }) {
   );
 }
 
-// ---------- 세션 목록 ----------
+// ---------- 세션 목록 · 트리(전체) ----------
+const TREE_SUMMARY_KEYS = ['need', 'work', 'idle', 'sleep'];
+const TREE_ONLY_FILTERS = new Set(['idle', 'sleep']);
+
+function TreeNode({ item, now, onOpen, todo = 0 }) {
+  const t = useT();
+  const { s, depth, guides, context, asleep } = item;
+  const need = needsYou(s);
+  const face = faceOf(t, s, now);
+  const l = s.line || {};
+  const line = lineText(t, s);
+  const done = face.tier === 'review';
+  return (
+    <div
+      className={'mt-mt-node' + (context ? ' ctx' : '') + (asleep ? ' asleep' : '')}
+      data-role="mp-tree-node"
+      data-depth={depth}
+      data-session={s.sessionId}
+      data-context={context ? '1' : undefined}
+    >
+      {guides.length > 0 && (
+        <span className="mt-mt-guides" aria-hidden="true">
+          {guides.map((g, i) => <span key={i} className={'mt-mt-g ' + g} />)}
+        </span>
+      )}
+      <button
+        type="button"
+        className={'mt-mt-card mt-mp-face' + (need ? ' need' : '') + faceCls(face) + (context ? ' ctx' : '') + (asleep ? ' asleep' : '')}
+        data-role="mp-tree-card"
+        data-name={s.name}
+        data-state={s.state}
+        data-tier={face.tier}
+        onClick={() => onOpen(s.sessionId)}
+      >
+        <FaceTags t={t} face={face} todo={todo} />
+        <span className="mt-mt-in">
+          <span className="mt-mt-top">
+            <i className="mt-mt-dot" aria-hidden="true" />
+            <span className="cname" data-role="mp-name">{s.name}</span>
+            {s.role ? <span className="mt-mp-role" data-role="mp-role">{shownRole(s.role)}</span> : null}
+            {s.machine ? <MachineChip s={s} t={t} where="phone" /> : null}
+            <span className="mt-mt-st" data-role="mp-state">{done ? (face.f.age || '') : face.f.stateText}</span>
+          </span>
+          <span className="mt-mt-meta" data-role="mp-meta">
+            <span className="hb">{face.f.k.mark}</span>
+            <span className="mt-mt-hm">{face.f.harness}{face.f.model ? ` / ${face.f.model}` : ''}</span>
+            {face.f.api ? <span className="mt-api-tag" data-role="mp-api">API</span> : null}
+            {face.f.sdk ? <span className="mt-api-tag mt-sdk-tag" data-role="mp-sdk">SDK</span> : null}
+            {!done && face.f.age ? <span className="mt-mt-age">{face.f.age}</span> : null}
+          </span>
+          {line ? <span className="mt-mt-line" data-role="mp-line" data-kind={l.kind}><b>{t(`mobile.kind.${face.f.lineKind}`)}</b>{line}</span> : null}
+        </span>
+      </button>
+    </div>
+  );
+}
+
 function Sessions({ filter, setFilter, onOpen }) {
   const t = useT();
   const rows = useMobile((m) => m.rows);
   const ws = useMobile((m) => m.workspaces);
   const now = useNow(30000);
   const [q, setQ] = useState('');
+  const [view, setViewRaw] = useState(() => readSessionsView(store()));
+  const setView = (next) => {
+    if (next === 'list' && TREE_ONLY_FILTERS.has(filter)) setFilter(null);
+    setViewRaw(next);
+    try { store().setItem(SESSIONS_VIEW_KEY, next); } catch {}
+  };
   const [shut, setShut] = useState(() => new Set(readList(store(), OPEN_GROUPS_KEY)));
   const [sleepOpen, setSleepOpen] = useState(() => new Set());
-  const v = useMemo(() => listOf(rows, ws, { query: q, filter }), [rows, ws, q, filter]);
+  const listView = useMemo(() => (view === 'list' ? listOf(rows, ws, { query: q, filter }) : null), [view, rows, ws, q, filter]);
+  const treeView = useMemo(() => (view === 'tree' ? buildMobileTree(rows, ws, { query: q, filter }) : null), [view, rows, ws, q, filter]);
   const cards = useMobile((m) => m.cards);
   const todo = useMemo(() => todoCounts(cards), [cards]);
   const flip = (k) => { const n = new Set(shut); const key = String(k); if (n.has(key)) n.delete(key); else n.add(key); setShut(n); try { store().setItem(OPEN_GROUPS_KEY, JSON.stringify([...n])); } catch {} };
   const searching = !!q.trim() || !!filter;
   return (
-    <div data-role="mp-list">
-      <div className="mt-mp-search"><input type="search" data-field="mp-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('mobile.search')} autoCapitalize="off" autoCorrect="off" spellCheck={false} enterKeyHint="search" /></div>
-      {filter && <div className="mt-mp-filter"><button type="button" className="mt-mp-chip" data-action="mp-filter-clear" onClick={() => setFilter(null)}>{t(`mobile.count_${filter}`)}<Ic d={I.x} s={14} /></button></div>}
-      {v.groups.map((g) => {
-        const key = String(g.key);
-        const closed = !searching && shut.has(key);
-        const showSleep = searching || sleepOpen.has(key) || !g.live.length;
-        return (
-          <section key={key} data-role="mp-group" data-ws={g.name || ''}>
-            <button type="button" className="mt-mp-group" aria-expanded={!closed} onClick={() => flip(key)}><Ic d={I.chev} /><span>{g.name || t('phone.noRepo')}</span>{g.need > 0 && <span className="mt-mp-dot" data-tone="waiting" />}<span className="n">{g.total}</span></button>
-            {!closed && g.live.map((s) => <Row key={s.sessionId} s={s} ws={ws} now={now} onOpen={onOpen} star todo={todo.get(s.sessionId) || 0} />)}
-            {!closed && g.sleeping.length > 0 && (showSleep ? g.sleeping.map((s) => <Row key={s.sessionId} s={s} ws={ws} now={now} onOpen={onOpen} star todo={todo.get(s.sessionId) || 0} />)
-              : <button type="button" className="mt-mp-more" data-action="mp-show-sleeping" onClick={() => setSleepOpen((x) => new Set([...x, key]))}>{t('mobile.showSleeping', { n: g.sleeping.length })}</button>)}
-          </section>
-        );
-      })}
-      {!v.total && <div className="mt-mp-empty">{searching ? t('mobile.noMatch') : t('phone.empty')}</div>}
+    <div data-role="mp-list" data-view={view}>
+      <div className="mt-mp-search">
+        <input type="search" data-field="mp-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('mobile.search')} autoCapitalize="off" autoCorrect="off" spellCheck={false} enterKeyHint="search" />
+        <div className="mt-mp-seg" role="tablist" aria-label={t('mobile.viewSwitch')} data-role="mp-view-seg">
+          <button type="button" role="tab" aria-selected={view === 'list'} className={view === 'list' ? 'on' : ''} data-action="mp-view-list" onClick={() => setView('list')}>{t('mobile.viewList')}</button>
+          <button type="button" role="tab" aria-selected={view === 'tree'} className={view === 'tree' ? 'on' : ''} data-action="mp-view-tree" onClick={() => setView('tree')}>{t('mobile.viewTree')}</button>
+        </div>
+      </div>
+      {filter && <div className="mt-mp-filter"><button type="button" className="mt-mp-chip" data-action="mp-filter-clear" onClick={() => setFilter(null)}>{t(view === 'tree' && TREE_SUMMARY_KEYS.includes(filter) ? `mobile.tree_${filter}` : `mobile.count_${filter}`)}<Ic d={I.x} s={14} /></button></div>}
+      {view === 'tree' && treeView ? (
+        <div className="mt-mt-wrap" data-role="mp-tree">
+          <div className="mt-mt-summary" role="group" aria-label={t('mobile.treeSummary')} data-role="mp-tree-summary">
+            {TREE_SUMMARY_KEYS.map((k) => (
+              <button
+                key={k}
+                type="button"
+                className="mt-mt-pill"
+                data-k={k}
+                data-action={'mp-tree-filter-' + k}
+                aria-pressed={filter === k}
+                onClick={() => setFilter(filter === k ? null : k)}
+              >
+                <span className="mt-mt-pill-n"><i aria-hidden="true" /><b>{treeView.counts[k]}</b></span>
+                <span className="mt-mt-pill-l">{t(`mobile.tree_${k}`)}</span>
+              </button>
+            ))}
+          </div>
+          {treeView.groups.map((g) => {
+            const key = String(g.key);
+            const closed = !searching && shut.has(key);
+            const showSleep = searching || sleepOpen.has(key) || !g.items.length;
+            return (
+              <section key={key} data-role="mp-tree-group" data-ws={g.name || ''}>
+                <button type="button" className="mt-mp-group" aria-expanded={!closed} onClick={() => flip(key)}>
+                  <Ic d={I.chev} />
+                  <span>{g.name || t('phone.noRepo')}</span>
+                  {g.need > 0 && <span className="mt-mp-dot" data-tone="waiting" />}
+                  {g.work > 0 && <span className="mt-mp-dot" data-tone="working" />}
+                  <span className="n">{searching ? g.matchedTotal : g.total}</span>
+                </button>
+                {!closed && g.items.map((item) => <TreeNode key={item.s.sessionId} item={item} now={now} onOpen={onOpen} todo={todo.get(item.s.sessionId) || 0} />)}
+                {!closed && g.sleeping.length > 0 && (showSleep
+                  ? g.sleeping.map((item) => <TreeNode key={item.s.sessionId} item={item} now={now} onOpen={onOpen} todo={todo.get(item.s.sessionId) || 0} />)
+                  : <button type="button" className="mt-mp-more" data-action="mp-show-sleeping" onClick={() => setSleepOpen((x) => new Set([...x, key]))}>{t('mobile.showSleeping', { n: g.sleeping.length })}</button>)}
+              </section>
+            );
+          })}
+          {!treeView.total && <div className="mt-mp-empty">{searching ? t('mobile.noMatch') : t('phone.empty')}</div>}
+        </div>
+      ) : listView ? (
+        <>
+          {listView.groups.map((g) => {
+            const key = String(g.key);
+            const closed = !searching && shut.has(key);
+            const showSleep = searching || sleepOpen.has(key) || !g.live.length;
+            return (
+              <section key={key} data-role="mp-group" data-ws={g.name || ''}>
+                <button type="button" className="mt-mp-group" aria-expanded={!closed} onClick={() => flip(key)}><Ic d={I.chev} /><span>{g.name || t('phone.noRepo')}</span>{g.need > 0 && <span className="mt-mp-dot" data-tone="waiting" />}<span className="n">{g.total}</span></button>
+                {!closed && g.live.map((s) => <Row key={s.sessionId} s={s} ws={ws} now={now} onOpen={onOpen} star todo={todo.get(s.sessionId) || 0} />)}
+                {!closed && g.sleeping.length > 0 && (showSleep ? g.sleeping.map((s) => <Row key={s.sessionId} s={s} ws={ws} now={now} onOpen={onOpen} star todo={todo.get(s.sessionId) || 0} />)
+                  : <button type="button" className="mt-mp-more" data-action="mp-show-sleeping" onClick={() => setSleepOpen((x) => new Set([...x, key]))}>{t('mobile.showSleeping', { n: g.sleeping.length })}</button>)}
+              </section>
+            );
+          })}
+          {!listView.total && <div className="mt-mp-empty">{searching ? t('mobile.noMatch') : t('phone.empty')}</div>}
+        </>
+      ) : null}
     </div>
   );
 }

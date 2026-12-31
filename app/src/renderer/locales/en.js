@@ -2996,7 +2996,9 @@ export default {
     now: 'now', min: '{n}m', hour: '{n}h', day: '{n}d',
     done: 'Done',
     tab_home: 'Home', tab_sessions: 'Sessions', tab_talks: 'My chats',
-    count_need: 'Needs you', count_work: 'Working', count_done: 'Done',
+    count_need: 'Needs you', count_work: 'Working', count_done: 'Done', count_idle: 'Idle', count_sleep: 'Sleeping',
+    viewSwitch: 'Switch sessions view', viewList: 'List', viewTree: 'Tree',
+    treeSummary: 'Session status summary', tree_need: 'Needs you', tree_work: 'Working', tree_idle: 'Idle', tree_sleep: 'Sleeping',
     todo: 'To do', later: '{n} later', noTodo: 'Nothing to do.', readAll: 'Mark all read',
     cardGone: 'This card was already answered or closed.', // P357: kind tags use userTasks.kind
     writeAnswer: 'Write answer', answerPh: 'Your answer',
@@ -3327,6 +3329,13 @@ export default {
     blocked: 'Not opened because it can run as a program. Shown in File Explorer instead ({name}).',
     failed: 'Could not open it ({name}).',
     remote: 'This file is on the remote machine and can\'t be opened on this PC.', // k13
+  },
+  docViewer: {
+    newTab: 'New tab',
+    download: 'Download',
+    close: 'Close',
+    loading: 'Loading…',
+    failed: 'Could not open document ({error}).',
   },
   // P397: board schedules (Schedules.jsx, phone session screen) and start at sign-in (Settings › General)
   sched: {

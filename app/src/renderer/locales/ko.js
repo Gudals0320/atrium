@@ -2998,7 +2998,9 @@ export default {
     now: '방금', min: '{n}분', hour: '{n}시간', day: '{n}일',
     done: '작업 완료',
     tab_home: '홈', tab_sessions: '세션', tab_talks: '내 대화',
-    count_need: '응답 필요', count_work: '작업 중', count_done: '작업 완료',
+    count_need: '응답 필요', count_work: '작업 중', count_done: '작업 완료', count_idle: '대기', count_sleep: '잠듦',
+    viewSwitch: '세션 보기 전환', viewList: '목록', viewTree: '트리',
+    treeSummary: '전체 세션 상태 요약', tree_need: '응답 필요', tree_work: '일하는 중', tree_idle: '대기', tree_sleep: '잠듦',
     todo: '할 일', later: '나중 {n}', noTodo: '할 일이 없습니다.', readAll: '모두 읽음',
     cardGone: '이미 답했거나 닫힌 카드입니다.', // P357: 종류 꼬리표는 userTasks.kind 하나로
     writeAnswer: '답 쓰기', answerPh: '답',
@@ -3329,6 +3331,13 @@ export default {
     blocked: '실행될 수 있는 파일이라 열지 않고 탐색기에서 보여 줍니다({name}).',
     failed: '열지 못했습니다({name}).',
     remote: '원격 기계의 파일이라 이 PC에서 열 수 없습니다.', // k13
+  },
+  docViewer: {
+    newTab: '새 탭',
+    download: '다운로드',
+    close: '닫기',
+    loading: '불러오는 중…',
+    failed: '문서를 열지 못했습니다({error}).',
   },
   // P397: 판 예약(Schedules.jsx, 휴대폰 세션 화면)과 로그인 때 켜기(설정 › 일반)
   sched: {

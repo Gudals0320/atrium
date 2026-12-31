@@ -10,6 +10,7 @@ import { webZoomOf } from './lib/scale.js'; // P49
 import { startPwa, pwaState } from './lib/pwa.js'; // P74: 홈 화면 웹 앱
 import { boardPlan } from './crash-watch.js'; // P86: 보드 단계 3부터 화면 배율(CSS zoom)을 쓰지 않는다
 import { shellSeen } from './shell-update.js'; // P282: 판이 새 화면 코드를 내보내면 다시 불러온다
+import { docKindOf, openDocViewer, webFileUrl } from './lib/doc-viewer.js'; // 원격 웹·휴대폰 전달 문서 바로 보기
 
 export const isWeb = typeof window !== 'undefined' && !window.mt;
 // P56: 옛 기기 토큰(P48~P55)이 남아 있으면 지운다. 더 쓰지 않는다
@@ -92,6 +93,32 @@ export async function uploadFiles(files, { signal } = {}) {
   return out;
 }
 
+// 원격 웹·휴대폰 파일 확인·열기(md·텍스트·이미지는 앱 안 뷰어, pdf·html은 새 탭)
+let webHomeCache = null;
+async function webPathStat(paths) {
+  const r = await fetch('/web/file-stat', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paths: Array.isArray(paths) ? paths : [] }) });
+  if (!r.ok) return [];
+  const j = await r.json();
+  if (j && typeof j.home === 'string') webHomeCache = j.home;
+  return (j && Array.isArray(j.kinds)) ? j.kinds : [];
+}
+async function webPathHome() {
+  if (webHomeCache != null) return webHomeCache;
+  try { await webPathStat([]); } catch {}
+  return webHomeCache;
+}
+function webPathOpen(req) {
+  const p = req && req.path;
+  const kind = docKindOf(p);
+  if (!kind) return Promise.resolve({ ok: false, error: 'unsupported' });
+  if (kind === 'tab') {
+    const w = window.open(webFileUrl(p), '_blank', 'noopener,noreferrer');
+    return Promise.resolve(w ? { ok: true, did: 'web' } : { ok: false, error: 'popup_blocked' });
+  }
+  openDocViewer(p);
+  return Promise.resolve({ ok: true, did: 'web' });
+}
+
 if (isWeb) {
   window.mt = {
     web: true,
@@ -100,6 +127,9 @@ if (isWeb) {
     log: (line) => { try { console.info('[atrium]', String(line).slice(0, 2000)); } catch {} },
     notify,
     pickFolder: () => openFolderPicker(),
+    pathStat: webPathStat,
+    pathHome: webPathHome,
+    pathOpen: webPathOpen,
     onNavigate: (fn) => { navFns.add(fn); return () => navFns.delete(fn); },
     onOpenCard: (fn) => { cardFns.add(fn); return () => cardFns.delete(fn); },
     setZoom: (f) => applyWebZoom(f), // P49: 화면 배율(P45)을 웹에서도. Electron은 webFrame, 웹은 CSS zoom

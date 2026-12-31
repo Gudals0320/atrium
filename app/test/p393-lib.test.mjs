@@ -146,7 +146,7 @@ test('창 main 여는 곳: 있는지 보기, 절대 경로만, 실행 꼴은 보
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('연결: 창 main IPC 두 개, preload, 터미널 링크 제공자, 휴대폰·원격 창은 경로를 보지 않음', () => {
+test('연결: 창 main IPC 두 개, preload, 터미널 링크 제공자, 원격 웹·휴대폰은 전달 문서만 연다', () => {
   const main = read('src/main/main.mjs');
   assert.match(main, /boardHandle\('mt:pathStat'/); // 감사 F P1: 판 창 주 프레임에서 온 것만(nav-guard.mjs)
   assert.match(main, /boardHandle\('mt:pathOpen'/);
@@ -157,8 +157,9 @@ test('연결: 창 main IPC 두 개, preload, 터미널 링크 제공자, 휴대�
   assert.match(tl, /pathOpensOnClick\(/);
   assert.match(tl, /canPaths/);
   assert.match(read('src/renderer/TerminalView.jsx'), /attachTermLinks\(term, host, \{ log: .*pathBases(, isRemote)? \}\)/);
-  // 휴대폰·원격 웹 어댑터(web.js)는 경로 열기를 주지 않는다
-  assert.doesNotMatch(read('src/renderer/web.js'), /pathOpen|pathStat/);
+  // 원격 웹·휴대폰 어댑터(web.js)는 /web/file-stat과 전달 문서 뷰어(doc-viewer)로만 연다
+  assert.match(read('src/renderer/web.js'), /\/web\/file-stat/);
+  assert.match(read('src/renderer/web.js'), /openDocViewer/);
   // setWindowOpenHandler(P283)는 그대로
   assert.match(main, /setWindowOpenHandler\(\(\{ url \}\) => \{ if \(\/\^https\?:\/\.test\(url\)\) shell\.openExternal\(url\); return \{ action: 'deny' \}; \}\)/);
 });
