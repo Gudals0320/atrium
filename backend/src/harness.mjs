@@ -176,7 +176,8 @@ export const ADAPTERS = {
         files.push({ file: `${dir}/AGENTS.md`, text: `${ctx.instructions.text}\n` });
         rules = ['--add-dir', dir];
       }
-      const args = [...(resumed ? ['--conversation', ctx.harnessSessionId] : []), ...(ctx.model ? ['--model', agyModelArg(ctx.model, ctx.launcherArgs || [])] : []), ...rules, ...agySettingsArgs(ctx.launcherArgs || [], AGY_BOARD_SETTINGS, undefined, ctx.statusLine || null)]; // P203: 판 설정(대체 화면)과 사용자 --settings를 합친다. P211: 판의 상태 줄 명령
+      const board = Array.isArray(ctx.trustedWorkspaces) && ctx.trustedWorkspaces.length ? { ...AGY_BOARD_SETTINGS, trustedWorkspaces: ctx.trustedWorkspaces } : AGY_BOARD_SETTINGS;
+      const args = [...(resumed ? ['--conversation', ctx.harnessSessionId] : []), ...(ctx.model ? ['--model', agyModelArg(ctx.model, ctx.launcherArgs || [])] : []), ...rules, ...agySettingsArgs(ctx.launcherArgs || [], board, undefined, ctx.statusLine || null)]; // P203: 판 설정(대체 화면)과 사용자 --settings를 합친다. P211: 판의 상태 줄 명령
       return { args, env: agyEnv(), files, harnessSessionId: resumed ? ctx.harnessSessionId : null, resumed }; // k13: OSC 8 링크 끄기
     },
     isBoardLine: (argv) => argv.some((a) => /[\\/]agy$/.test(String(a))),
@@ -299,13 +300,16 @@ export function agySettingsArgs(args = [], board = AGY_BOARD_SETTINGS, readFile 
     rest.push(args[i]);
   }
   const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+  const uniqPaths = (arr) => { const seen = new Set(); const out = []; for (const x of arr) { if (typeof x !== 'string' || !x.trim()) continue; const k = normDir(x); if (seen.has(k)) continue; seen.add(k); out.push(x); } return out; };
   let merged = { ...board };
   if (isObj(board.permissions)) merged.permissions = { ...board.permissions, ...(Array.isArray(board.permissions.allow) ? { allow: [...board.permissions.allow] } : {}) };
+  if (Array.isArray(board.trustedWorkspaces)) merged.trustedWorkspaces = uniqPaths(board.trustedWorkspaces);
   for (const v of user) {
     let o = null;
     try { o = JSON.parse(v.trim().startsWith('{') ? v : readFile(v)); } catch {}
     if (!isObj(o)) return [...args];
     const prevPerm = isObj(merged.permissions) ? merged.permissions : null;
+    const prevTrust = Array.isArray(merged.trustedWorkspaces) ? merged.trustedWorkspaces : null;
     merged = { ...merged, ...o };
     if (prevPerm && isObj(o.permissions)) {
       const baseAllow = Array.isArray(prevPerm.allow) ? prevPerm.allow : [];
@@ -313,6 +317,11 @@ export function agySettingsArgs(args = [], board = AGY_BOARD_SETTINGS, readFile 
       merged.permissions = { ...prevPerm, ...o.permissions, ...(baseAllow.length || userAllow.length ? { allow: [...new Set([...baseAllow, ...userAllow])] } : {}) };
     } else if (prevPerm && 'permissions' in o) {
       merged.permissions = prevPerm;
+    }
+    if (prevTrust && Array.isArray(o.trustedWorkspaces)) {
+      merged.trustedWorkspaces = uniqPaths([...prevTrust, ...o.trustedWorkspaces]);
+    } else if (prevTrust && 'trustedWorkspaces' in o) {
+      merged.trustedWorkspaces = prevTrust;
     }
   }
   if (typeof statusLine === 'function') {
@@ -379,7 +388,7 @@ export function reservedArg(kind, words = []) {
 export function harnessLaunch(o) {
   const a = adapterOf(o.kind);
   if (!a) throw Object.assign(new Error(`하네스가 아닙니다: ${o.kind}`), { code: 'bad_request' });
-  const r = a.build({ startWords: o.startWords || [], sessionId: o.sessionId, resume: !!o.resume, harnessSessionId: o.harnessSessionId || null, model: o.model || null, effort: o.effort || null, launcherArgs: o.launcherArgs || [], instructions: a === GENERIC || !ADAPTERS[o.kind] ? null : o.instructions || null, filesDir: o.filesDir || null, forkFrom: o.forkFrom || null, statusLine: o.statusLine || null }); // P211: statusLine(AGY 상태 줄 명령 만들기)
+  const r = a.build({ startWords: o.startWords || [], sessionId: o.sessionId, resume: !!o.resume, harnessSessionId: o.harnessSessionId || null, model: o.model || null, effort: o.effort || null, launcherArgs: o.launcherArgs || [], instructions: a === GENERIC || !ADAPTERS[o.kind] ? null : o.instructions || null, filesDir: o.filesDir || null, forkFrom: o.forkFrom || null, statusLine: o.statusLine || null, trustedWorkspaces: o.trustedWorkspaces || null }); // P211: statusLine(AGY 상태 줄 명령 만들기)
   const command = o.startWords && o.startWords.length ? [...o.startWords] : [a.command];
   // P298: 세션별 atrium 감싸개(pathWrapper). o.wrapper = { node, script }(판의 atrium-child)
   const wrapDir = a.pathWrapper && o.wrapper && o.filesDir && o.sessionId ? wrapperDirOf(o.filesDir, o.kind, o.sessionId) : null;
@@ -428,6 +437,31 @@ export function codexSessionOf({ cwd, since = 0, home = codexHomeOf(), now = Dat
 export const agyHomeOf = (env = process.env) => (env.ATRIUM_AGY_HOME ? path.resolve(env.ATRIUM_AGY_HOME) : path.join(os.homedir(), '.gemini', 'antigravity-cli'));
 const AGY_DB = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.db$/i;
 const normDir = (p) => path.resolve(String(p || '')).toLowerCase().replace(/[\\/]+$/, '');
+// 사용자 AGY 설정(~/.gemini/antigravity-cli/settings.json)을 읽기 전용으로 읽어 trustedWorkspaces 목록을 돌려준다(전역 설정은 고치지 않는다)
+export function agyTrustedWorkspaces(home = agyHomeOf()) {
+  try {
+    const raw = fs.readFileSync(path.join(home, 'settings.json'), 'utf8').replace(/^\uFEFF/, '');
+    const j = JSON.parse(raw);
+    return Array.isArray(j && j.trustedWorkspaces) ? j.trustedWorkspaces.filter((x) => typeof x === 'string' && x.trim()) : [];
+  } catch { return []; }
+}
+// 주 Git 저장소(mainRoot)가 이미 사용자의 trustedWorkspaces에 들어 있을 때만 워크트리(cwd)에 세션 한정 trustedWorkspaces를 상속한다(2026-12-31 사용자 결정, AGY 1.6.7 실측)
+export function agyWorktreeTrust(cwd, mainRoot, { home = agyHomeOf() } = {}) {
+  if (!cwd || !mainRoot) return [];
+  const cKey = normDir(cwd), mKey = normDir(mainRoot);
+  if (!cKey || !mKey || cKey === mKey) return [];
+  const list = agyTrustedWorkspaces(home);
+  if (!list.some((x) => normDir(x) === mKey)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const x of [...list, path.resolve(String(cwd))]) {
+    const k = normDir(x);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(x);
+  }
+  return out;
+}
 // 폴더 → AGY가 대화 기록에 적는 작업 공간 주소(file:///C:/x/y)
 export const agyWorkspaceUri = (cwd) => `file:///${path.resolve(String(cwd || '')).split('\\').join('/').replace(/\/+$/, '')}`;
 // AGY 대화 ID: 그 폴더(cwd)에서 since 뒤에 생긴 대화. 터미널이 대화 ID를 모르므로 판이 기록 폴더에서 찾는다.
