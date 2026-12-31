@@ -3328,6 +3328,13 @@ export default {
     failed: 'Could not open it ({name}).',
     remote: 'This file is on the remote machine and can\'t be opened on this PC.', // k13
   },
+  docViewer: {
+    newTab: 'New tab',
+    download: 'Download',
+    close: 'Close',
+    loading: 'Loading…',
+    failed: 'Could not open document ({error}).',
+  },
   // P397: board schedules (Schedules.jsx, phone session screen) and start at sign-in (Settings › General)
   sched: {
     title: 'Schedules',

@@ -40,6 +40,7 @@ import './phone.css';
 import './mobile.css';
 import { MachineChip } from './MachineChip.jsx'; // P447
 import { JumpBtn, ConvoJumpSheet } from './ConvoJump.jsx'; // u480f98: 할 일 카드 → 대화에서 보기(화면 가득 시트)
+import { DocViewer } from './DocViewer.jsx'; // 원격 웹·휴대폰 전달 문서 바로 보기
 
 const store = () => { try { return localStorage; } catch { return null; } };
 const SCALE_KEY = 'mt.phoneTermScale'; // 옛 휴대폰 화면과 같은 값
@@ -215,6 +216,7 @@ export function MobileApp() {
   return (
     <div className="mt-mp" ref={rootRef} data-role="mp" data-tab={tab} data-view={s ? 'session' : tab}>
       <ConvoJumpSheet useCard={useMpCard} Card={MpJumpCard} useSess={useMpRow} onOpenSession={(id) => go(id)} />
+      <DocViewer />
       {s && !conv ? <SessionScreen key={s.sessionId} s={s} onBack={() => go(null)} onGo={(id) => go(id, { replace: true })} needIds={home.needs.map((x) => x.sessionId)} bump={bump} scale={scale} />
         : (
           <>

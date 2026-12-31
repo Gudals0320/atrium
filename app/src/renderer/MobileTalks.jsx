@@ -294,7 +294,7 @@ function TalkPage({ s, st, card, more, cur, touch, onSub, onRec, to = false, sca
     <>
       <div className="mt-ms-termarea reading" data-role="mp-termview" data-face={showTerm ? 'term' : 'read'} onPointerDown={() => { if (s.unseen) touch(id); }} onWheel={() => { if (s.unseen) touch(id); }}>
         {showTerm ? (cur ? <TermPane s={s} scale={scale} direct={false} onDirectEnd={() => {}} /> : null)
-          : reads(s) ? <ReadView s={s} className="phone" error={detail && detail.error} place={placeOf(id)} down={down} ask={ask} runs={(p) => <Runs {...p} id={id} onOpen={onSub} />} answered={!!here} onTerminal={sdk ? undefined : () => { setTalkTerm(id, 'ask'); touch(id); }} />
+          : reads(s) ? <ReadView s={s} className="phone" stopHere={false} error={detail && detail.error} place={placeOf(id)} down={down} ask={ask} runs={(p) => <Runs {...p} id={id} onOpen={onSub} />} answered={!!here} onTerminal={sdk ? undefined : () => { setTalkTerm(id, 'ask'); touch(id); }} />
           : <div className="mt-mp-cover mt-ms-cover" data-role="mp-asleep"><p>{t(s.state === 'exited' ? 'phone.exited' : 'phone.asleep')}</p>{s.state === 'sleeping' ? <button type="button" className="mt-mp-btn pri" data-action="mp-wake" onClick={() => call('session.wake', { session: id }).catch((e) => toast(errText(e), 'error'))}>{s.waking ? t('phone.waking') : t('phone.wake')}</button> : null}</div>}
       </div>
       {showTerm || !reads(s) ? ask : null}
