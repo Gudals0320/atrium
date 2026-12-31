@@ -143,15 +143,15 @@ test('k18 M2b: 가지가 다를 수 있는데 주 체크아웃이 답하면 출�
   } finally { await k.close(); closeAll(); }
 });
 
-test('k18 M1(넘겨받은 단언 넷): 경로 대응 없는 원격 워크스페이스에서 know open 실패, --usage 통과, en 글에 한글 없음, 색인 파일 없음', async () => {
+test('k18 M1(넘겨받은 단언 넷): 경로 대응 없는 원격 워크스페이스에서 know 실패, --usage 통과, en 글에 한글 없음, 색인 파일 없음', async () => {
   const ws = 'box:/home/u/repo';
   const b = fakeBoard({ [ws]: { root: ws } });
   const k = new KnowService(b, { worker: false });
   try {
     const ko = sess({ workspaceKey: ws, paneId: 'box/t1' });
     const en = sess({ workspaceKey: ws, paneId: 'box/t2', lang: 'en' });
-    await assert.rejects(k.verb(ko, { action: 'open', pointer: '.atrium/topics/api.md:1-3' }), (e) => e.code === 'remote_unmapped');
-    for (const body of [{ action: 'open', pointer: 'x.md:1-2' }, { action: 'search', q: 'api' }, { action: 'route', targets: ['x'] }, { action: 'unit', unit: 'P1' }]) {
+    await assert.rejects(k.verb(ko, { action: 'unit', unit: 'P1' }), (e) => e.code === 'remote_unmapped');
+    for (const body of [{ action: 'search', q: 'api' }, { action: 'route', targets: ['x'] }, { action: 'unit', unit: 'P1' }]) {
       await assert.rejects(k.verb(en, body), (e) => e.code === 'remote_unmapped' && !HANGUL.test(e.message), body.action);
     }
     const u = await k.verb(en, { action: 'usage' });

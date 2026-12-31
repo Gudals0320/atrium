@@ -126,10 +126,10 @@ export function refusalText(r, { parentName = null, allowed = [], lang = 'ko' } 
 
 // 판 안내문(그 세션용). 줄바꿈·큰따옴표 없이(Codex -c 값, 하네스 안내문 한 줄). scope: sub | free
 // P418: lang은 세션 언어(en·ko, 글은 texts/brief.mjs). 빼면 한국어 판(P418 전과 같은 글)
-export function orchPromptLines(scope, lang = 'ko') {
+export function orchPromptLines(scope, lang = 'ko', { hasTopics = true } = {}) {
   const t = (k) => briefText(lang, k);
   // P297 실시험: 보통 안내문의 "다른 에이전트에게는 atrium prompt로만" 줄이 하네스 안 위임(delegate_task)을 막았다. 그래서 하네스 안 오케스트레이션을 분명히 허락한다(orchHead, P309: 사용자 요청 문장)
-  const tail = t('orchTail') + t('knowRulePlain') + ' ' + t('memoryRule'); // P364: 읽기만이라 어느 범위든. K20: 메모리 경계(하네스 메모리에 가장 가까운 세션)도 두 범위 모두
+  const tail = hasTopics ? t('orchTail') + t('knowRulePlain') + ' ' + t('memoryRule') : t('orchTail') + t('memoryRule'); // P364: 읽기만이라 어느 범위든(topics 없는 워크스페이스에서는 know 규칙 생략). K20: 메모리 경계(하네스 메모리에 가장 가까운 세션)도 두 범위 모두
   if (scope === 'sub') return [t('orchHead'), t('orchSub'), t('resumeRule'), tail]; // P443: 하위의 이어 가기 약속(독립 범위에는 없다)
   return [t('orchHead'), t('orchFree'), t('orchFreeAsk'), tail];
 }

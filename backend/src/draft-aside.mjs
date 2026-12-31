@@ -43,7 +43,12 @@ export function draftEdit(prev, data, opts = {}) {
     .replace(/\x1b\[M[\s\S]{3}/g, '') // X10 마우스
     .replace(/\x1b\[<\d+;\d+;\d+[Mm]/g, '') // SGR 마우스
     .replace(/\x1b\[[IO]/g, '') // 초점 알림
-    .replace(/\x1b\[[?>=][\d;]*c/g, ''); // 장치 속성 답
+    .replace(/\x1b\[[?>=]?[\d;]*c/g, '') // 장치 속성 답(DA1·DA2·DA3)
+    .replace(/\x1b\[\??\d+;\d+(?:;\d+)?R/g, '') // 커서 자리 답(CPR·확장 CPR)
+    .replace(/\x1b\[\??\d+(?:;\d+)*\$y/g, '') // DECRPM(DECRQM 답)
+    .replace(/\x1b\[\??\d+(?:;\d+)*n/g, '') // DSR 답
+    .replace(/\x1b\[\?\d+u/g, '') // Kitty 키보드 프로토콜 조회 답
+    .replace(/\x1b\[[468];\d+;\d+t/g, ''); // XTWINOPS 크기 답
   const add = (ch) => { if (exact) text += ch; };
   for (let i = 0; i < s.length;) {
     if (s.startsWith('\x1b[200~', i)) { paste = true; i += 6; continue; }

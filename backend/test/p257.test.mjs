@@ -324,7 +324,7 @@ test('P257 판: 첫 위임에 .atrium/(git 밖), 일 머리에 문서 한 마디
     w1.onText = async (text, s) => { if (text.includes('첫 일')) await b.branch.units.done(s, { result: 'ok', text: report }); };
     await until(() => w1.texts.length === 1);
     const head = w1.texts[0].split('\n');
-    assert.ok(head[2].endsWith(workerTail()), '일 머리 셋째 줄 끝');
+    assert.ok(head[2].endsWith(workerTail('.atrium', 'ko', null, { hasTopics: false })), '일 머리 셋째 줄 끝(topics 없음)');
     // done 알림: 규칙 묶음(첫 done) + 경고 한 줄(점검이 도는 동안 잠깐 붙잡아 그 알림에 싣는다)
     await until(() => lead.texts.length === 1);
     const notice = lead.texts[0];

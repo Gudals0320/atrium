@@ -13,9 +13,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { refresh, search, open, unit, format, closeAll, cutoffOf } from '../src/know-core.mjs';
 import { mdChunks, commentChunks, lex, ftsExpr, excerpt, maskLine, normalizeRetired, retiredFlags, isTopic, normalizeSuperseded, supersededOf, parsePointer, unitsIn, ownerOfPath } from '../src/know-text.mjs';
 import { kindOf, listFiles } from '../src/know-sources.mjs';
-import { KnowService, indexName, sinceOf } from '../src/know.mjs';
+import { KnowService, knowHandlers, indexName, sinceOf } from '../src/know.mjs';
 import { Store } from '../src/store.mjs';
-import { VERB_NAMES, CONTRACT_VERSION, shortHelp, KNOW_RULE } from '../src/cli-contract.mjs';
+import { VERB_NAMES, CONTRACT_VERSION, shortHelp, verbHelp, KNOW_RULE } from '../src/cli-contract.mjs';
+import { TEXTS as KNOW_TEXTS } from '../src/texts/know.mjs';
+import { TEXTS as HELP_TEXTS } from '../src/texts/child-help.mjs';
 import { permOf, ORCH_SUB_VERBS, VERB_OP } from '../src/orchestration.mjs';
 import { ATRIUM_ALLOW } from '../src/branch.mjs';
 import { BOARD_SYSTEM_PROMPT } from '../src/launch.mjs';
@@ -333,6 +335,7 @@ test('P364 서비스: 사용 기록(시각·세션·일·명령·물음·옵션�
     // P371: p12 세션이 찾으면 P12 자기 기록(docs/log/p12-sleep.md)은 빠진다. 코드 주석은 남는다
     const r = await know.verb(sA, { action: 'search', q: '잠재우기 판정', k: 2 });
     assert.match(r.out, /^총 \d+자/); assert.equal(r.total, r.out.length);
+    assert.doesNotMatch(r.out, /know open/);
     assert.equal((await know.verb(sA, { action: 'search', q: 'yakword' })).result.results.length, 0, 'A의 색인에 B의 기록이 없다');
     assert.equal((await know.verb(sB, { action: 'search', q: 'yakword' })).result.results.length, 1);
     assert.equal((await know.verb(sB, { action: 'search', q: '리포 단위 판정', kind: 'db' })).result.results.length, 0, 'B에서 A의 판 일이 안 보인다');
@@ -340,22 +343,23 @@ test('P364 서비스: 사용 기록(시각·세션·일·명령·물음·옵션�
     assert.ok(fs.existsSync(know.indexFile(a.key)) && fs.existsSync(know.indexFile(bKey)));
     assert.ok(know.indexFile(a.key).startsWith(path.join(a.data, 'know')), '판 데이터 폴더 know/');
     assert.ok(!fs.existsSync(path.join(a.root, '.atrium', 'know')) && !fs.readdirSync(a.root).some((n) => n.endsWith('.sqlite')), '저장소에 쓰지 않는다');
-    await know.verb(sA, { action: 'open', pointer: 'docs/log/p12-sleep.md:3-3' });
+    // know open은 표면에서 걷어 거절된다(usage.jsonl에도 남지 않는다)
+    await assert.rejects(know.verb(sA, { action: 'open', pointer: 'docs/log/p12-sleep.md:3-3' }), (e) => e.code === 'bad_request');
     await know.verb(sA, { action: 'unit', unit: 'P12' });
     await assert.rejects(know.verb(sA, { action: 'search', q: '  ' }), /물음/);
     const lines = fs.readFileSync(know.usageFile, 'utf8').trim().split('\n').map(JSON.parse);
-    assert.equal(lines.length, 7);
+    assert.equal(lines.length, 6);
     const l0 = lines[0];
     assert.deepEqual(l0.session, { name: 'p12', id: 's-p12' }); assert.equal(l0.unit, 'u1'); assert.equal(l0.cmd, 'search'); assert.equal(l0.q, '잠재우기 판정'); assert.deepEqual(l0.opts, { k: 2 });
     assert.ok(l0.pointers.length && l0.pointers.every((p) => typeof p.p === 'string' && p.chars > 0)); assert.equal(l0.total, r.total); assert.equal(l0.workspace, a.key);
     const raw = fs.readFileSync(know.usageFile, 'utf8');
     assert.doesNotMatch(raw, /0\.1초|velocity|excerpt|text/, '결과 본문(발췌·원문)은 남기지 않는다');
-    assert.equal(lines[6].error, 'bad_request');
+    assert.equal(lines[5].error, 'bad_request');
     const u = know.usage();
-    assert.equal(u.total.calls, 7); assert.deepEqual(u.bySession.map((x) => x.key).sort(), ['lead-b', 'p12']);
+    assert.equal(u.total.calls, 6); assert.deepEqual(u.bySession.map((x) => x.key).sort(), ['lead-b', 'p12']);
     assert.equal(u.byDay.length, 1);
     const uv = know.usageVerb({});
-    assert.match(uv.out, /know 사용: 호출 7번/); assert.match(uv.out, /p12 {2}\d+번/);
+    assert.match(uv.out, /know 사용: 호출 6번/); assert.match(uv.out, /p12 {2}\d+번/);
     assert.equal(know.usage({ since: '2999-01-01' }).total.calls, 0);
     await assert.rejects(know.verb(sA, { action: 'search', q: 'x', kind: 'memo' }), /--kind/);
     await assert.rejects(know.verb({ sessionId: 'z', name: 'z', workspaceKey: 'none' }, { q: 'x' }), /워크스페이스/);
@@ -392,7 +396,15 @@ test('P364 계약과 안내: 계약 12, know 동사, 허용 규칙, 하위 오�
   assert.ok(shortHelp().includes(KNOW_RULE)); assert.match(shortHelp(), /atrium know "<물음>"/);
 });
 
-test('P364 CLI: atrium know 인자 → /branch/know 몸(물음, -k, --kind, --before, open·unit·build, --usage --since, --json)과 보드의 글 그대로', async () => {
+test('P364 CLI: atrium know 인자 → /branch/know 몸(물음, -k, --kind, --before, unit·build, --usage --since, --json)과 보드의 글 그대로, know open 제거 확인', async () => {
+  assert.equal('know.open' in knowHandlers({}), false, 'know.open API 핸들러가 없다');
+  assert.doesNotMatch(KNOW_TEXTS.ko.tail, /know open/);
+  assert.doesNotMatch(KNOW_TEXTS.en.tail, /know open/);
+  assert.doesNotMatch(shortHelp(), /know open/);
+  assert.doesNotMatch(verbHelp('know', null, 'ko'), /open <포인터>/);
+  assert.doesNotMatch(verbHelp('know', null, 'en'), /open <pointer>/);
+  assert.doesNotMatch(HELP_TEXTS.ko.help({}), /know open/);
+  assert.doesNotMatch(HELP_TEXTS.en.help({}), /know open/);
   const bodies = [];
   const srv = http.createServer((req, res) => {
     let b = ''; req.on('data', (d) => (b += d));
@@ -406,8 +418,9 @@ test('P364 CLI: atrium know 인자 → /branch/know 몸(물음, -k, --kind, --be
     const r1 = await run(['잠재우기 판정', '-k', '3', '--kind', 'log', '--before', '2026-11-20']);
     assert.equal(r1.code, 0); assert.equal(r1.stdout, '총 9자 · ok\n');
     assert.deepEqual(bodies[0], { path: '/branch/know', body: { action: 'search', q: '잠재우기 판정', k: 3, kind: 'log', before: '2026-11-20' } });
-    await run(['open', 'docs/a.md:3-9', '--context', '2', '--json']);
-    assert.deepEqual(bodies[1].body, { action: 'open', pointer: 'docs/a.md:3-9', context: 2, json: true });
+    // open은 더 이상 하위 낱말이 아니라 일반 검색어로 넘긴다
+    await run(['open', 'foo']);
+    assert.deepEqual(bodies[1].body, { action: 'search', q: 'open foo' });
     await run(['unit', 'P201']); assert.deepEqual(bodies[2].body, { action: 'unit', unit: 'P201' });
     await run(['build', '--full']); assert.deepEqual(bodies[3].body, { action: 'build', full: true });
     await run(['--usage', '--since', '7d']); assert.deepEqual(bodies[4].body, { action: 'usage', since: '7d' });

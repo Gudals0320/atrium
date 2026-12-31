@@ -260,8 +260,7 @@ async function main() {
         for (let i = 0; i < rest.length; i++) { if (rest[i] === '-k') { k = Number(rest[i + 1]); i++; } else words.push(rest[i]); }
         const base = { workspace: flags.ws, json: JSONOUT, ...(typeof flags.before === 'string' ? { before: flags.before } : {}) };
         let r;
-        if (words[0] === 'open' && words[1]) r = await c.call('know.open', { ...base, pointer: words.slice(1).join(' '), ...(flags.context ? { context: Number(flags.context) } : {}) });
-        else if (words[0] === 'unit' && words[1]) r = await c.call('know.unit', { ...base, unit: words[1] });
+        if (words[0] === 'unit' && words[1]) r = await c.call('know.unit', { ...base, unit: words[1] });
         else if (words[0] === 'build' && words.length === 1) r = await c.call('know.build', { ...base, full: !!flags.full });
         else if (flags.for) { // k6: 정본 라우터(사람 CLI도 에이전트 CLI처럼). k7: --for 여럿을 모두 받고(flags는 마지막 값만 쥔다), 있는 경로는 git 뿌리 기준 상대 경로로 넘긴다
           const fors = argv.flatMap((x, i) => (x === '--for' && argv[i + 1] !== undefined && !argv[i + 1].startsWith('--') ? [argv[i + 1]] : []));
