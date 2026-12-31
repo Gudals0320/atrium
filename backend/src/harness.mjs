@@ -176,8 +176,24 @@ export const ADAPTERS = {
         files.push({ file: `${dir}/AGENTS.md`, text: `${ctx.instructions.text}\n` });
         rules = ['--add-dir', dir];
       }
-      const board = Array.isArray(ctx.trustedWorkspaces) && ctx.trustedWorkspaces.length ? { ...AGY_BOARD_SETTINGS, trustedWorkspaces: ctx.trustedWorkspaces } : AGY_BOARD_SETTINGS;
-      const args = [...(resumed ? ['--conversation', ctx.harnessSessionId] : []), ...(ctx.model ? ['--model', agyModelArg(ctx.model, ctx.launcherArgs || [])] : []), ...rules, ...agySettingsArgs(ctx.launcherArgs || [], board, undefined, ctx.statusLine || null)]; // P203: 판 설정(대체 화면)과 사용자 --settings를 합친다. P211: 판의 상태 줄 명령
+      const hasTrust = Array.isArray(ctx.trustedWorkspaces) && ctx.trustedWorkspaces.length > 0;
+      const board = hasTrust ? { ...AGY_BOARD_SETTINGS, trustedWorkspaces: ctx.trustedWorkspaces } : AGY_BOARD_SETTINGS;
+      let settingsArgs = agySettingsArgs(ctx.launcherArgs || [], board, undefined, ctx.statusLine || null); // P203: 판 설정(대체 화면)과 사용자 --settings를 합친다. P211: 판의 상태 줄 명령
+      // trustedWorkspaces가 길면 Windows 명령줄 길이 한도(8KB/32KB)를 넘을 수 있어 파일로 전달한다
+      const safeSid = String(ctx.sessionId || '').replace(/[^A-Za-z0-9_-]/g, '');
+      if (hasTrust && ctx.filesDir && safeSid && settingsArgs.length >= 2 && settingsArgs[settingsArgs.length - 2] === '--settings' && settingsArgs.filter((x) => x === '--settings').length === 1) {
+        const jsonText = String(settingsArgs[settingsArgs.length - 1] || '');
+        if (jsonText.trim().startsWith('{')) {
+          try {
+            JSON.parse(jsonText);
+            const dir = path.join(ctx.filesDir, 'agy').split('\\').join('/');
+            const file = `${dir}/settings-${safeSid}.json`;
+            files.push({ file, text: `${jsonText}\n` });
+            settingsArgs = [...settingsArgs.slice(0, -1), file];
+          } catch {}
+        }
+      }
+      const args = [...(resumed ? ['--conversation', ctx.harnessSessionId] : []), ...(ctx.model ? ['--model', agyModelArg(ctx.model, ctx.launcherArgs || [])] : []), ...rules, ...settingsArgs];
       return { args, env: agyEnv(), files, harnessSessionId: resumed ? ctx.harnessSessionId : null, resumed }; // k13: OSC 8 링크 끄기
     },
     isBoardLine: (argv) => argv.some((a) => /[\\/]agy$/.test(String(a))),
@@ -306,7 +322,10 @@ export function agySettingsArgs(args = [], board = AGY_BOARD_SETTINGS, readFile 
   if (Array.isArray(board.trustedWorkspaces)) merged.trustedWorkspaces = uniqPaths(board.trustedWorkspaces);
   for (const v of user) {
     let o = null;
-    try { o = JSON.parse(v.trim().startsWith('{') ? v : readFile(v)); } catch {}
+    try {
+      const raw = v.trim().startsWith('{') ? v : String(readFile(v) || '');
+      o = JSON.parse(raw.replace(/^\uFEFF/, ''));
+    } catch {}
     if (!isObj(o)) return [...args];
     const prevPerm = isObj(merged.permissions) ? merged.permissions : null;
     const prevTrust = Array.isArray(merged.trustedWorkspaces) ? merged.trustedWorkspaces : null;

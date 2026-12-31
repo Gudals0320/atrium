@@ -992,11 +992,15 @@ export class Backend {
   }
   // P48: 폴더 탐색기의 최근 폴더(워크스페이스 뿌리, 최근 세션 폴더)
   recentDirs() { const ss = [...this.sessions.values()].sort((a, b) => (b.touchedAt || b.createdAt || 0) - (a.touchedAt || a.createdAt || 0)); return [...this.store.workspaces().map((w) => w.root), ...ss.map((x) => x.cwd)].filter(Boolean); }
-  // 원격 웹·휴대폰 전달 문서 바로 보기 허용 뿌리(열린 워크스페이스·로컬 세션 폴더·워크트리 위치)
+  // 원격 웹·휴대폰 전달 문서 바로 보기 허용 뿌리(열린 워크스페이스·로컬 세션 폴더·실제 활성 워크트리 경로)
   webFileRoots() {
-    const wtRoot = this.features && this.features.settings ? this.features.settings.get().worktreeRoot : '';
+    const workspaces = this.store.workspaces().filter((w) => !/^[a-z0-9][a-z0-9-]{1,23}:\//.test(String(w.key || '')));
     const localCwds = [...this.sessions.values()].filter((x) => !x.machine && x.cwd).map((x) => x.cwd);
-    return [...this.store.workspaces().map((w) => w.root), ...localCwds, wtRoot].filter(Boolean);
+    const wtAreas = typeof this.store.worktreeAreas === 'function' ? this.store.worktreeAreas().map((a) => a.path) : [];
+    const liveWts = this.worktrees && typeof this.worktrees.live === 'function'
+      ? workspaces.flatMap((w) => (this.worktrees.live(w.key) || []).map((x) => x.path))
+      : [];
+    return [...workspaces.map((w) => w.root), ...localCwds, ...wtAreas, ...liveWts].filter(Boolean);
   }
   boardLang() { return boardLangOfBackend(this); } // P416: 판 설정 language(en|ko)
   currentWorkspace() { const k = this.store.getMeta('currentWorkspace'); return k && this.store.getWorkspace(k) ? k : (this.store.workspaces()[0] || {}).key || null; }

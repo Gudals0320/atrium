@@ -5,9 +5,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import { inspectWebFile, statWebFiles, serveWebFile, isBlockedFile } from '../src/web-files.mjs';
+import { inspectWebFile, statWebFiles, serveWebFile, isBlockedFile, normalizeRoots } from '../src/web-files.mjs';
 import { WebServer } from '../src/web.mjs';
 import { Store } from '../src/store.mjs';
+import { Backend } from '../src/backend.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'atrium-web-files-'));
 
@@ -52,6 +53,8 @@ test('web-files: 허용 루트 안의 md·pdf·html·png는 통과하고, 루트
   assert.equal(isBlockedFile(path.join(root, 'secrets.yaml')), true);
   assert.equal(isBlockedFile(path.join(root, '.docker', 'config.json')), true);
   assert.equal(isBlockedFile(path.join(root, '.ssh', 'id_rsa')), true);
+  assert.equal(isBlockedFile(path.join(root, 'sessions', 's1.token')), true);
+  assert.equal(isBlockedFile(path.join(root, 'keys', 'api.bin')), true);
   if (process.platform === 'win32') {
     assert.equal(inspectWebFile('\\\\attacker\\share\\a.md', [root]).code, 'bad_path');
     assert.equal(inspectWebFile('\\\\?\\C:\\repo\\a.md', [root]).code, 'bad_path');
@@ -63,16 +66,25 @@ test('web-files: 허용 루트 안의 md·pdf·html·png는 통과하고, 루트
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('web-files: serveWebFile은 HTML·SVG에 allow-same-origin 없는 sandbox CSP를 붙이고 download=1은 attachment로 내보낸다', async () => {
+test('web-files: serveWebFile은 HTML·SVG·XML·일반 인라인에 정책별 CSP를 강제하고 download=1은 attachment로 내보낸다', async () => {
   const dir = tmp();
   const html = path.join(dir, 'preview.html');
+  const svg = path.join(dir, 'icon.svg');
+  const xml = path.join(dir, 'feed.xml');
+  const md = path.join(dir, 'note.md');
   const pdf = path.join(dir, '요약.pdf');
   fs.writeFileSync(html, '<html><body>ok</body></html>');
+  fs.writeFileSync(svg, '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+  fs.writeFileSync(xml, '<root xmlns:h="http://www.w3.org/1999/xhtml"><h:script>alert(1)</h:script></root>');
+  fs.writeFileSync(md, '# title');
   fs.writeFileSync(pdf, '%PDF-1.4\n');
 
+  assert.equal(inspectWebFile(xml, [dir]).spec.sandbox, true);
+
+  const routes = { '/html': html, '/svg': svg, '/xml': xml, '/md': md, '/pdf': pdf };
   const srv = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://127.0.0.1');
-    const target = u.pathname === '/html' ? html : pdf;
+    const target = routes[u.pathname] || pdf;
     const r = inspectWebFile(target, [dir]);
     serveWebFile(req, res, { ...r, download: u.searchParams.get('download') === '1' });
   });
@@ -81,18 +93,111 @@ test('web-files: serveWebFile은 HTML·SVG에 allow-same-origin 없는 sandbox C
 
   const r1 = await fetch(`http://127.0.0.1:${port}/html`);
   assert.equal(r1.status, 200);
-  const csp = r1.headers.get('content-security-policy') || '';
-  assert.match(csp, /^sandbox\b/);
-  assert.ok(!csp.includes('allow-same-origin'), 'HTML sandbox에 allow-same-origin을 넣지 않는다');
+  const cspHtml = r1.headers.get('content-security-policy') || '';
+  assert.equal(cspHtml, 'sandbox allow-scripts allow-forms allow-popups');
+  assert.ok(!cspHtml.includes('allow-same-origin'), 'HTML sandbox에 allow-same-origin을 넣지 않는다');
   assert.equal(r1.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(await r1.text(), '<html><body>ok</body></html>');
+
+  const rXml = await fetch(`http://127.0.0.1:${port}/xml`);
+  assert.equal(rXml.status, 200);
+  assert.equal(rXml.headers.get('content-security-policy'), 'sandbox');
+  assert.equal(rXml.headers.get('x-content-type-options'), 'nosniff');
+
+  const rSvg = await fetch(`http://127.0.0.1:${port}/svg`);
+  assert.equal(rSvg.status, 200);
+  assert.equal(rSvg.headers.get('content-security-policy'), 'sandbox');
+
+  const rMd = await fetch(`http://127.0.0.1:${port}/md`);
+  assert.equal(rMd.status, 200);
+  assert.equal(rMd.headers.get('content-security-policy'), "default-src 'none'; sandbox");
 
   const r2 = await fetch(`http://127.0.0.1:${port}/pdf?download=1`);
   assert.equal(r2.status, 200);
   assert.equal(r2.headers.get('content-type'), 'application/pdf');
+  assert.equal(r2.headers.get('content-security-policy'), "default-src 'none'; sandbox");
   assert.match(r2.headers.get('content-disposition') || '', /^attachment;/);
 
   srv.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('web-files: 홈 폴더·드라이브 루트 거부, maxBytes 초과(413), 심볼릭 링크 탈출 차단', () => {
+  const dir = tmp();
+  const root = path.join(dir, 'repo');
+  const outside = path.join(dir, 'outside');
+  fs.mkdirSync(root, { recursive: true });
+  fs.mkdirSync(outside, { recursive: true });
+
+  const okFile = path.join(root, 'ok.txt');
+  const bigFile = path.join(root, 'big.txt');
+  const secretOutside = path.join(outside, 'secret.md');
+  fs.writeFileSync(okFile, 'ok');
+  fs.writeFileSync(bigFile, Buffer.alloc(5 * 1024 * 1024 + 1, 0x61));
+  fs.writeFileSync(secretOutside, '# secret');
+
+  // os.homedir()과 드라이브 루트는 허용 루트에서 제외한다
+  const driveRoot = path.parse(dir).root;
+  const homeDir = os.homedir();
+  const norm = normalizeRoots([driveRoot, homeDir, root]);
+  assert.equal(norm.length, 1);
+  assert.equal(inspectWebFile(okFile, [driveRoot]).code, 'outside_workspace');
+  assert.equal(inspectWebFile(okFile, [homeDir]).code, 'outside_workspace');
+  assert.equal(inspectWebFile(okFile, [root]).ok, true);
+
+  // maxBytes 초과(413)
+  const bigRes = inspectWebFile(bigFile, [root]);
+  assert.deepEqual(bigRes, { ok: false, code: 'too_big', status: 413 });
+
+  // 심볼릭 링크/정션 탈출 차단
+  const escapeDir = path.join(root, 'escape-dir');
+  fs.symlinkSync(outside, escapeDir, process.platform === 'win32' ? 'junction' : 'dir');
+  const dirEsc = inspectWebFile(path.join(escapeDir, 'secret.md'), [root]);
+  assert.deepEqual(dirEsc, { ok: false, code: 'outside_workspace', status: 403 });
+
+  // 파일 심볼릭 링크도 권한이 있으면 함께 검증한다
+  const escapeFile = path.join(root, 'escape.md');
+  try {
+    fs.symlinkSync(secretOutside, escapeFile, 'file');
+    const fileEsc = inspectWebFile(escapeFile, [root]);
+    assert.deepEqual(fileEsc, { ok: false, code: 'outside_workspace', status: 403 });
+  } catch (e) {
+    if (e.code !== 'EPERM' && e.code !== 'EACCES') throw e;
+  }
+
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('Backend.webFileRoots: worktreeRoot 전체를 넣지 않고 실제 활성 워크트리 경로만 포함한다', () => {
+  const dir = tmp();
+  const repo = path.join(dir, 'repo');
+  const wtRoot = path.join(dir, 'all-worktrees');
+  const wtActive = path.join(wtRoot, 'wt-1');
+  const wtLive = path.join(wtRoot, 'wt-2');
+  const localCwd = path.join(dir, 'local-session');
+  for (const d of [repo, wtActive, wtLive, localCwd]) fs.mkdirSync(d, { recursive: true });
+
+  const fake = {
+    features: { settings: { get: () => ({ worktreeRoot: wtRoot }) } },
+    store: {
+      workspaces: () => [{ key: 'ws1', root: repo }, { key: 'box:/home/u/repo', root: '/home/u/repo' }],
+      worktreeAreas: () => [{ wsKey: 'ws1', wt: 'wt-1', path: wtActive }],
+    },
+    worktrees: { live: (k) => (k === 'ws1' ? [{ key: 'wt-2', path: wtLive }] : []) },
+    sessions: new Map([
+      ['s1', { machine: null, cwd: localCwd }],
+      ['s2', { machine: 'remote-box', cwd: '/home/remote/repo' }],
+    ]),
+  };
+  const roots = Backend.prototype.webFileRoots.call(fake);
+  assert.ok(roots.includes(repo));
+  assert.ok(roots.includes(localCwd));
+  assert.ok(roots.includes(wtActive));
+  assert.ok(roots.includes(wtLive));
+  assert.ok(!roots.includes(wtRoot), 'worktreeRoot 전체를 노출하지 않는다');
+  assert.ok(!roots.includes('/home/remote/repo'), '원격 세션 경로는 포함하지 않는다');
+  assert.ok(!roots.includes('/home/u/repo'), '원격 워크스페이스 경로는 포함하지 않는다');
+
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
