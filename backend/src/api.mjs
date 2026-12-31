@@ -33,7 +33,11 @@ export class ApiServer {
   langNow() { try { return this.lang(); } catch { return null; } }
   // http 서버의 upgrade 이벤트에서 부른다
   handleUpgrade(req, socket, head) {
-    const u = new URL(req.url, 'http://127.0.0.1');
+    let u;
+    try { u = new URL(req.url, 'http://127.0.0.1'); } catch {
+      if (!socket.destroyed) { socket.write('HTTP/1.1 400 Bad Request\r\n\r\n'); socket.destroy(); }
+      return;
+    }
     const auth = this.authorize ? this.authorize(req) : (u.pathname === '/api' && u.searchParams.get('token') === this.token ? { kind: 'local' } : null);
     // P57: 바깥 기기 연결은 authorize가 whois를 기다리는 약속을 돌려준다. 실패하면 막는다
     if (auth && typeof auth.then === 'function') { auth.then((a) => this._upgrade(a, req, socket, head), () => this._upgrade(null, req, socket, head)); return; }
@@ -52,7 +56,8 @@ export class ApiServer {
   // P48: auth는 누가 붙었나. 기기면 auth.device = { id, name }
   _connection(ws, req, auth) {
     // P49: 기기 토큰 연결은 늘 web(bindAuth). remote는 tailscale serve 같은 앞단을 거친 연결(프레임 묶기, 압축)
-    const q = new URL((req && req.url) || '/api', 'http://127.0.0.1').searchParams;
+    let q;
+    try { q = new URL((req && req.url) || '/api', 'http://127.0.0.1').searchParams; } catch { q = new URLSearchParams(); }
     const hello = bindAuth(parseClientHello(q), auth);
     const client = {
       ws, subscribed: false, ...hello, connectedAt: Date.now(), lastInputAt: null, auth: auth || { kind: 'local' }, remote: !!(auth && auth.remote),
@@ -74,10 +79,14 @@ export class ApiServer {
       // P165: 바이너리 프레임은 음성 입력의 소리다(voice.mjs). 처리기가 없으면 버린다
       if (isBinary) { if (this.onBinary) { try { this.onBinary(client, raw); } catch (e) { this.log(`api binary failed: ${e.message}`); } } return; }
       let msg;
-      try { msg = JSON.parse(String(raw)); } catch { return ws.send(JSON.stringify({ id: null, error: { code: 'bad_json', message: 'invalid JSON' } })); }
+      try { msg = JSON.parse(String(raw)); } catch { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ id: null, error: { code: 'bad_json', message: 'invalid JSON' } })); return; }
+      if (!msg || typeof msg !== 'object' || Array.isArray(msg) || typeof msg.method !== 'string') {
+        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ id: msg && typeof msg === 'object' && !Array.isArray(msg) ? msg.id ?? null : null, error: { code: 'bad_request', message: 'invalid request' } }));
+        return;
+      }
       if (this.ready) await this.ready; // P54: 처리기는 뜨는 동안 더해지므로 기다린 뒤에 찾는다
-      const h = this.handlers[msg.method];
-      if (!h) return ws.send(JSON.stringify({ id: msg.id, error: { code: 'unknown_method', message: msg.method } }));
+      const h = Object.hasOwn(this.handlers, msg.method) ? this.handlers[msg.method] : null;
+      if (typeof h !== 'function') { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ id: msg.id ?? null, error: { code: 'unknown_method', message: msg.method } })); return; }
       try {
         const result = await runJob(`api ${msg.method}`, () => h(msg.params || {}, client));
         if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ id: msg.id, result: this.lang ? localizeResult(result ?? null, this.langNow()) : result ?? null }));

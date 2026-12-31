@@ -6,6 +6,7 @@
 //   P70 dev 채널(판 설정 updateChannel): 릴리즈 목록(releases?per_page=30)에서 정식과 사전 릴리즈(dev 빌드, 태그 v<x.y.z>-dev.<n>) 가운데 가장 높은 버전을 고른다.
 // - 받기 주소는 이 저장소의 GitHub 주소만 받는다(https, api.github.com·github.com·codeload.github.com). 가짜 서버(127.0.0.1)는 API 주소를 바꾼 시험에서만.
 // - 바꾸기(update-swap.mjs)는 백엔드만 끄고 터미널 서버는 그대로 둔다. 새 백엔드가 터미널 세션에 다시 붙는다(ARCH 4절 C3).
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -100,12 +101,16 @@ export function parseRelease(j, { prerelease = false } = {}) {
   const tag = String(j.tag_name || '').trim();
   if (!TAG_RE.test(tag)) return null;
   const notes = String(j.body || '').replace(/\r\n/g, '\n').trim();
+  const shaAsset = Array.isArray(j.assets) ? j.assets.find((a) => a && typeof a.name === 'string' && /^(SHA256SUMS(\.txt)?|SHASUMS256\.txt|source\.tar\.gz\.sha256)$/i.test(a.name) && typeof a.browser_download_url === 'string') : null;
+  const sha256 = typeof j.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(j.sha256.trim()) ? j.sha256.trim().toLowerCase() : null;
   return {
     tag, version: versionOfTag(tag), name: String(j.name || tag).slice(0, 200),
     url: typeof j.html_url === 'string' && /^https?:\/\//.test(j.html_url) ? j.html_url : null,
     notes: notes.length > 4000 ? `${notes.slice(0, 4000)}…` : notes,
     publishedAt: j.published_at ? Date.parse(j.published_at) || null : null,
     tarball: typeof j.tarball_url === 'string' ? j.tarball_url : null,
+    ...(sha256 ? { sha256 } : {}),
+    ...(shaAsset ? { sha256Url: shaAsset.browser_download_url } : {}),
     prerelease: !!j.prerelease,
   };
 }
@@ -410,6 +415,18 @@ export async function prepareRelease({ dir, release, apiUrl = DEFAULT_UPDATE_API
     step('download');
     let last = 0;
     const tgz = await fetchBuf(release.tarball, { apiUrl, lang, onBytes: (n) => { if (n - last > 1024 * 1024) { last = n; step('download', { bytes: n }); } } });
+    // P1-14: 릴리즈에 SHA-256 해시(직접 값 또는 체크섬 자산)가 제공되면 풀기 전에 무결성을 검증한다(기존 릴리즈 호환 유지)
+    let wantSha = typeof release.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(release.sha256.trim()) ? release.sha256.trim().toLowerCase() : null;
+    if (!wantSha && release.sha256Url) {
+      const sumBuf = await fetchBuf(release.sha256Url, { apiUrl, maxBytes: 256 * 1024, lang });
+      const m = sumBuf.toString('utf8').match(/\b([0-9a-f]{64})\b/i);
+      if (!m) throw Object.assign(new Error('invalid checksum asset'), { code: 'integrity_failed' });
+      wantSha = m[1].toLowerCase();
+    }
+    if (wantSha) {
+      const gotSha = crypto.createHash('sha256').update(tgz).digest('hex');
+      if (gotSha !== wantSha) throw Object.assign(new Error(`tarball sha256 mismatch: expected ${wantSha}, got ${gotSha}`), { code: 'integrity_failed' });
+    }
     step('extract', { bytes: tgz.length });
     const x = untar(tgz, staging, { strip: 1, lang });
     log(`extracted ${x.files} files${x.skipped.length ? `, skipped ${x.skipped.length}` : ''}`);

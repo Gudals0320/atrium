@@ -293,7 +293,10 @@ export class StaticFiles {
   // 처리했으면 true
   serve(req, res) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return false;
-    let rel = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^\/+/, '');
+    let rel;
+    try { rel = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^\/+/, ''); } catch {
+      res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS }); res.end('bad request'); return true;
+    }
     if (rel === '') rel = 'index.html';
     if (!/^[A-Za-z0-9._\-/]+$/.test(rel) || rel.split('/').some((p) => p === '..' || p === '' || p.startsWith('.'))) return false;
     if (!swScriptOk(rel, req.headers)) return false; // P74
@@ -337,9 +340,21 @@ export async function driveRoots({ platform = process.platform, run = runDriveIn
 function runDriveInfo() {
   return new Promise((res, rej) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '[System.IO.DriveInfo]::GetDrives() | ForEach-Object { $_.Name }'], { timeout: 8000, windowsHide: true }, (e, out) => (e ? rej(e) : res(out))));
 }
-export function listDirs(p, { max = LIST_MAX } = {}) {
+export function isSafeLocalPath(p, platform = process.platform) {
+  if (typeof p !== 'string' || !p.trim()) return false;
+  const s = p.trim();
+  if (/[\0\r\n]/.test(s)) return false;
+  if (platform === 'win32') {
+    // Windows에서는 드라이브 절대 경로만 허용해 UNC(\\host\share), 디바이스(\\?\), ADS(x::$DATA)를 차단한다
+    if (!/^[A-Za-z]:[\\/]/.test(s)) return false;
+    if (s.slice(2).includes(':')) return false;
+    return true;
+  }
+  return path.isAbsolute(s);
+}
+export function listDirs(p, { max = LIST_MAX, platform = process.platform } = {}) {
   if (typeof p !== 'string' || !p.trim()) throw apiErr('bad_path', 'path is required');
-  if (!path.isAbsolute(p.trim())) throw apiErr('bad_path', 'path must be absolute');
+  if (!isSafeLocalPath(p.trim(), platform)) throw apiErr('bad_path', 'path must be a local absolute path');
   const dir = path.resolve(p.trim());
   let ents;
   try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { throw Object.assign(apiErr(e.code === 'ENOENT' ? 'not_found' : 'unreadable', `cannot read ${dir}: ${e.code || e.message}`), { path: dir }); }
@@ -587,7 +602,8 @@ export class WebServer {
   // WebSocket /api 연결 허락. 판 API 토큰(이 PC의 프로세스) 또는 P56 세션 쿠키(브라우저, 같은 출처). null이면 막는다
   // P57: 바깥 기기 연결은 whois를 기다려야 하므로 약속(Promise)을 돌려준다(ApiServer.handleUpgrade가 기다린다)
   authorize(req, apiToken) {
-    const u = new URL(req.url, 'http://127.0.0.1');
+    let u;
+    try { u = new URL(req.url, 'http://127.0.0.1'); } catch { return this.refuse(req, 'bad_url'); }
     if (u.pathname !== '/api') return this.refuse(req, 'path'); // P58: 거부는 까닭 코드와 함께 연결 기록에 남긴다
     const token = u.searchParams.get('token');
     if (token != null) { if (!safeEq(token, apiToken)) return this.refuse(req, 'api_token'); return isLocalProcess(req, this.cfg.port, { allowFileOrigin: true }) ? { kind: 'local' } : this.refuse(req, 'not_local'); }
@@ -657,7 +673,10 @@ export class WebServer {
 
   // HTTP. 처리했으면 true
   handleHttp(req, res) {
-    const url = new URL(req.url, 'http://127.0.0.1');
+    let url;
+    try { url = new URL(req.url, 'http://127.0.0.1'); } catch {
+      res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS }); res.end('bad request'); return true;
+    }
     const p = url.pathname;
     const isWeb = p.startsWith('/web/');
     const isStatic = !isWeb && (req.method === 'GET' || req.method === 'HEAD') && !p.startsWith('/hooks/') && !p.startsWith('/branch/') && p !== '/health' && p !== '/api';

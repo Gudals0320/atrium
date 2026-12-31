@@ -9,7 +9,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
 import { BACKEND_ROOT, envVar } from './config.mjs';
 import * as U from './update.mjs';
 import { boardLangOfBackend, langOf } from './lang.mjs';
@@ -55,7 +54,7 @@ export class Updater {
       'update.status': () => this.view(),
       'update.check': (p) => (p && p.channel ? this.checkOnce(p.channel) : this.check('manual')),
       'update.apply': (p, c) => this.apply(p || {}, c),
-      'update.leaving': (p) => this.leave(p || {}),
+      'update.leaving': (p, c) => this.leave(p || {}, c),
     };
     if (timers) {
       this.firstTimer = setTimeout(() => this.autoCheck('start'), firstCheckMs ?? Number(envVar('UPDATE_FIRST_CHECK_MS', env) || FIRST_CHECK_MS));
@@ -205,25 +204,42 @@ export class Updater {
   }
 
   // P117: 새 버전이 고정한 herdr-core를 바꾸기 전에 미리 받아 둔다(판 데이터의 hc\cache). 새 백엔드는 받지 않고 그것으로 올린다.
-  // 받는 함수는 새 버전의 것(backend/src/hc/pin.mjs)을 부른다. 받지 못해도 업데이트는 이어 간다(새 백엔드가 뜰 때 다시 받고, 못 받으면 놓인 hc로 돈다)
+  // P1-14: 주 백엔드 프로세스 안에서 새 버전의 pin.mjs를 동적 import하지 않고, childEnv()가 적용된 격리 자식 프로세스에서 실행한다.
   async prefetchHc(root) {
     const dataDir = this.b.cfg && this.b.cfg.dataDir;
     const file = path.join(root, 'backend', 'src', 'hc', 'pin.mjs');
     if (!dataDir || !fs.existsSync(file)) return null;
     try {
-      const mod = await import(pathToFileURL(file).href);
-      if (!mod.HC_PIN || typeof mod.prefetchHc !== 'function') return null;
-      let have = null; try { have = fs.readFileSync(path.join(dataDir, 'hc', 'bin', 'VERSION'), 'utf8').trim(); } catch {}
-      if (have === mod.HC_PIN.version) return { skipped: 'installed', version: have };
-      this.setJob({ step: 'verify', part: `herdr-core ${mod.HC_PIN.version}` });
-      const r = await mod.prefetchHc({ dataDir, pin: mod.HC_PIN, log: (l) => this.log(l) });
-      this.log(`hc ${mod.HC_PIN.version} ready for the new version (${r.cached ? 'cached' : 'downloaded'})`);
+      const script = [
+        'import fs from "node:fs";',
+        'import path from "node:path";',
+        'import { pathToFileURL } from "node:url";',
+        'const [file, dataDir] = process.argv.slice(1);',
+        'const mod = await import(pathToFileURL(file).href);',
+        'if (!mod.HC_PIN || typeof mod.prefetchHc !== "function") { console.log(JSON.stringify(null)); process.exit(0); }',
+        'let have = null; try { have = fs.readFileSync(path.join(dataDir, "hc", "bin", "VERSION"), "utf8").trim(); } catch {}',
+        'if (have === mod.HC_PIN.version) { console.log(JSON.stringify({ skipped: "installed", version: have })); process.exit(0); }',
+        'const r = await mod.prefetchHc({ dataDir, pin: mod.HC_PIN, log: (l) => console.error(l) });',
+        'console.log(JSON.stringify({ version: mod.HC_PIN.version, ...r }));',
+      ].join('\n');
+      this.setJob({ step: 'verify', part: 'herdr-core' });
+      const res = await U.run(process.execPath, ['--input-type=module', '-e', script, file, dataDir], {
+        cwd: path.join(root, 'backend'),
+        env: U.childEnv(),
+        timeoutMs: 120_000,
+        onLine: (l) => this.log(l),
+        lang: this.lang(),
+      });
+      const last = res.out.trim().split(/\r?\n/).pop();
+      const r = last ? JSON.parse(last) : null;
+      if (r && r.version && !r.skipped) this.log(`hc ${r.version} ready for the new version (${r.cached ? 'cached' : 'downloaded'})`);
       return r;
     } catch (e) { this.log(`hc prefetch failed (update goes on): ${e.code || ''} ${e.message}`); return { error: e.message }; }
   }
 
-  // 창(Electron main)이 끝나기 전에 PID와 다시 띄울 때 쓸 인자를 알린다
-  leave(p) {
+  // 창(Electron main)이 끝나기 전에 PID와 다시 띄울 때 쓸 인자를 알린다(이 PC의 로컬 연결만 허용)
+  leave(p, c) {
+    if (c && c.auth && c.auth.kind !== 'local') throw apiError('forbidden', 'only the board on this PC can update');
     const pid = Number(p.pid);
     this.leaving.push({ pid: Number.isInteger(pid) && pid > 0 ? pid : null, args: relaunchArgsOf(p.args, this.b.cfg.profile) });
     this.log(`window leaving pid=${p.pid}`);

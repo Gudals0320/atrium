@@ -26,7 +26,7 @@ import { HookFront } from './hook-front.mjs'; // P400: 판 포트는 hook 앞문
 import { launching, freshPane, freshAgent, holdLaunch } from './launch-hold.mjs';
 import { EventTrim } from './event-trim.mjs';
 import { watchLoop, phaseClock, runJob } from './loop-watch.mjs'; // P400: 주 스레드 막힘·뜰 때 단계 시간(진단 로그)
-import { WebServer, isLocalProcess } from './web.mjs'; // P48(R2): 웹 화면, 짝 맺기, 기기 토큰, 폴더 목록, 업로드
+import { WebServer, isLocalProcess, isSafeLocalPath } from './web.mjs'; // P48(R2): 웹 화면, 짝 맺기, 기기 토큰, 폴더 목록, 업로드
 import { DeliveryQueue, bgOnlyOf, steerBlock, bangBody, sendsBare } from './delivery.mjs';
 import { docHandlers } from './doc-watch.mjs'; // P257: 문서 점검 판 API(docs.status·enable·disable)
 import { initRepo, gitStateAt } from './ws-git-init.mjs'; // P195: 프로젝트 열기의 Git 저장소로 시작
@@ -1038,8 +1038,10 @@ export class Backend {
   }
   // "+ 리포 열기": 폴더를 골라 빈 워크스페이스를 만든다(이미 있으면 그대로)
   async workspaceOpen(p) {
-    const dir = path.resolve(String(p.path || ''));
-    if (!p.path || !fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw keyed(apiError('bad_request', `폴더를 찾을 수 없습니다: ${p.path}`), 'noFolder', { path: p.path });
+    const raw = String((p && p.path) || '').trim();
+    if (!raw || !isSafeLocalPath(raw)) throw keyed(apiError('bad_request', `폴더를 찾을 수 없습니다: ${p && p.path}`), 'noFolder', { path: p && p.path });
+    const dir = path.resolve(raw);
+    if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw keyed(apiError('bad_request', `폴더를 찾을 수 없습니다: ${p.path}`), 'noFolder', { path: p.path });
     // P195: "Git 저장소로 시작" — git init과 빈 첫 커밋을 한 뒤 키를 잡는다(처음부터 저장소 키, 열쇠 옮기기 없음)
     const git = p.gitInit === true ? await initRepo(dir) : null;
     const ws = await workspaceOf(dir);
@@ -1329,14 +1331,20 @@ export class Backend {
     };
   }
   onHttp(req, res) {
-    const u = req.url.split('?')[0];
-    // P48: hook과 하위 세션 명령은 이 PC의 프로세스만 부른다(브라우저·앞단 프록시를 거친 요청은 막는다)
-    if ((u === '/hooks/claude' || u.startsWith('/branch/')) && !isLocalProcess(req, this.cfg.port)) { res.writeHead(403); res.end(); return; }
-    if (req.method === 'POST' && u === '/hooks/claude') return this.onHook(req, res);
-    if (this.branch && this.branch.handleHttp(req, res)) return; // P8: POST /branch/*(하위 세션 명령, 세션 토큰)
-    if (this.web && this.web.handleHttp(req, res)) return; // P48: 웹 화면(/, 정적 파일)과 /web/*(짝 맺기, 기기 정보, 업로드)
-    if (req.method === 'GET' && req.url === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: true, pid: process.pid })); }
-    res.writeHead(404); res.end();
+    try {
+      const u = String(req.url || '').split('?')[0];
+      // P48: hook과 하위 세션 명령은 이 PC의 프로세스만 부른다(브라우저·앞단 프록시를 거친 요청은 막는다)
+      if ((u === '/hooks/claude' || u.startsWith('/branch/')) && !isLocalProcess(req, this.cfg.port)) { res.writeHead(403); res.end(); return; }
+      if (req.method === 'POST' && u === '/hooks/claude') return this.onHook(req, res);
+      if (this.branch && this.branch.handleHttp(req, res)) return; // P8: POST /branch/*(하위 세션 명령, 세션 토큰)
+      if (this.web && this.web.handleHttp(req, res)) return; // P48: 웹 화면(/, 정적 파일)과 /web/*(짝 맺기, 기기 정보, 업로드)
+      if (req.method === 'GET' && req.url === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: true, pid: process.pid })); }
+      res.writeHead(404); res.end();
+    } catch (e) {
+      this.log('http request error', e && e.message);
+      if (!res.headersSent) { res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' }); res.end('bad request'); }
+      else if (!res.writableEnded) res.end();
+    }
   }
   onHook(req, res) {
     const chunks = []; let size = 0; let tooBig = false;
@@ -3289,13 +3297,14 @@ export class Backend {
   }
 
   handlers() {
+    const pcOnly = (fn) => (p, c) => { if (c && c.auth && c.auth.kind !== 'local') throw apiError('forbidden', 'only the board on this PC can do this'); return fn(p || {}, c); };
     return {
       'backend.status': async () => { const terminal = await this.terminalStatus(); return { pid: process.pid, port: this.cfg.port, profile: this.cfg.profile, dataDir: this.cfg.dataDir, startedAt: this.startedAt, previousRun: this.previousRun, terminal, herdr: terminal /* P129·P132: 옛 이름. 0.1.7까지의 바꾸기(update-swap.mjs)가 새 백엔드의 건강을 st.herdr.connected로 본다(옛 판에서 올라오는 길) */, sessions: this.sessions.size, relay: this.relay.stats(), plugin: this.plugin, migration: this.migrationView(), web: this.web ? this.web.status() : null, version: this.updater ? this.updater.running : null, omoPoll: this.omoPollCost || null /* P427: 일하는 omo 기록 주기 읽기(횟수·합·최대 ms) */, agyPoll: this.agyPollCost || null }; },
-      'backend.shutdown': async () => { setTimeout(() => this.stop('api').then(() => process.exit(0), (e) => { this.log('backend shutdown error', e && (e.stack || e.message)); process.exit(1); }), 50); return { stopping: true }; },
+      'backend.shutdown': pcOnly(async () => { setTimeout(() => this.stop('api').then(() => process.exit(0), (e) => { this.log('backend shutdown error', e && (e.stack || e.message)); process.exit(1); }), 50); return { stopping: true }; }),
       'terminal.status': () => this.terminalStatus(),
-      'terminal.stop': (p) => this.terminalControl('stop', p.confirm),
-      'terminal.start': () => this.terminalControl('start', true),
-      'terminal.restart': (p) => this.terminalControl('restart', p.confirm),
+      'terminal.stop': pcOnly((p) => this.terminalControl('stop', p.confirm)),
+      'terminal.start': pcOnly(() => this.terminalControl('start', true)),
+      'terminal.restart': pcOnly((p) => this.terminalControl('restart', p.confirm)),
       'session.spawn': (p) => this.spawn(p),
       ...machineHandlers(this), // P447: machines.list·test·add·remove·upgrade·reconnect
       'session.list': () => [...this.sessions.values()].map((s) => this.summary(s)),
@@ -3384,7 +3393,7 @@ export class Backend {
       'workspace.list': () => (syncWsGroups(this, 'list') && this.broadcastWorkspaces(), { workspaces: this.workspaceList(), current: this.currentWorkspace(), groups: readGroups(this).groups }),
       'workspace.open': (p) => this.workspaceOpen(p),
       // P195: 열 폴더의 git 상태(창의 "Git 저장소로 시작" 확인란). 'missing' | 'norepo' | 'nocommit' | 'ok'
-      'workspace.gitState': async (p) => { const dir = path.resolve(String((p && p.path) || '')); if (!p || !p.path || !fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return { state: 'missing' }; return { state: await gitStateAt(dir) }; },
+      'workspace.gitState': async (p) => { const raw = String((p && p.path) || '').trim(); if (!raw || !isSafeLocalPath(raw)) return { state: 'missing' }; const dir = path.resolve(raw); if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return { state: 'missing' }; return { state: await gitStateAt(dir) }; },
       'workspace.close': (p) => this.workspaceClose(p),
       'workspace.select': (p) => this.workspaceSelect(p),
       // A3: 판을 마지막으로 본 시각. 창이 초점을 가진 동안 남긴다
