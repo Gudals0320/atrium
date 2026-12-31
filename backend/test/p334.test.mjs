@@ -114,23 +114,25 @@ test('P334 done --record: 거절이면 닫지 않음, 받으면 복사·일 기�
   const dir = path.join(root, '.atrium', 'records', 'w1-' + unit.id);
   assert.ok(fs.existsSync(path.join(dir, 'audit-report.md')));
   const u = store.getUnit(unit.id);
-  assert.equal(u.status, 'done'); assert.equal(u.records.files.length, 1);
+  assert.equal(u.status, 'done'); assert.equal(u.records.files.length, 2);
+  assert.deepEqual(u.records.files.map((x) => x.name), ['audit-report.md', 'done.md']);
+  assert.ok(fs.existsSync(path.join(dir, 'done.md')));
   assert.equal(sent.length, 1);
   const lines = sent[0].text.split('\n');
   assert.ok(lines.includes('감사 끝'));
   const rl = lines.find((l) => l.startsWith('기록 '));
   assert.ok(rl && rl.endsWith('/.atrium/records/w1-' + unit.id + '/audit-report.md'), sent[0].text);
   assert.ok(casts.some(([n, c]) => n === 'w1' && c === 'records'));
-  // 카드 요약과 보기
+  // 카드 요약과 보기(--record 첨부가 있으면 첫 파일은 첨부 파일 유지, done.md도 함께 포함)
   const brief = units.recordsOf(w.sessionId);
-  assert.equal(brief.unitId, unit.id); assert.equal(brief.count, 1);
+  assert.equal(brief.unitId, unit.id); assert.equal(brief.count, 2);
   units.recCache.clear(); // 판이 다시 떠도 표에서 읽는다
   assert.equal(units.recordsOf(w.sessionId).unitId, unit.id);
   const view = units.readRecords({ session: w.sessionId });
   assert.equal(view.doc.text, '# 결과\n- 하나\n'); assert.equal(view.session, 'w1');
   // items 칸
   const items = units.items({ sessionId: unit.from });
-  assert.deepEqual(items.items[0].records.files, ['audit-report.md']);
+  assert.deepEqual(items.items[0].records.files, ['audit-report.md', 'done.md']);
   // git status에 안 보인다(K1: records/는 .atrium/.gitignore로 git 밖. 보이는 것은 추적할 .gitignore뿐)
   assert.ok(!git(root, 'status', '--porcelain', '--untracked-files=all').includes('.atrium/records'));
 });

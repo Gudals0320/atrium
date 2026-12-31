@@ -184,12 +184,12 @@ test('K1 .atrium/: 만들고 .atrium/.gitignore에 런타임 폴더만(정본은
   const root = repo({ docs: false });
   assert.equal(fs.existsSync(path.join(root, '.atrium')), false);
   const r = ensureAtriumDir(root);
-  assert.equal(r.created, true); assert.deepEqual(r.ignoreAdded, ['/records/', '/briefs/', '/progress/', '/merge/', '/private/', '/worktrees/']); assert.equal(r.unexcluded, false);
+  assert.equal(r.created, true); assert.deepEqual(r.ignoreAdded, ['/records/', '/briefs/', '/progress/', '/merge/', '/private/', '/worktrees/', '/transcripts/']); assert.equal(r.unexcluded, false);
   assert.ok(fs.statSync(path.join(root, '.atrium')).isDirectory());
-  for (const f of ['records/w1-u1/a.md', 'briefs/x/b.md', 'progress/p.md', 'merge/m.md', 'private/old.md', 'worktrees/wt-1/x.md', 'BRIEF.md', 'topics/know.md', 'topics/records/x.md', 'log/p1.md', 'know.json']) put(root, '.atrium/' + f, 'x');
+  for (const f of ['records/w1-u1/a.md', 'briefs/x/b.md', 'progress/p.md', 'merge/m.md', 'private/old.md', 'worktrees/wt-1/x.md', 'transcripts/head-12345678.md', 'BRIEF.md', 'topics/know.md', 'topics/records/x.md', 'log/p1.md', 'know.json']) put(root, '.atrium/' + f, 'x');
   const st = g(root, 'status', '--porcelain', '--untracked-files=all');
   for (const f of ['BRIEF.md', 'topics/know.md', 'topics/records/x.md', 'log/p1.md', 'know.json', '.gitignore']) assert.ok(st.includes('.atrium/' + f), '추적할 수 있다: ' + f);
-  for (const f of ['records/', 'briefs/', 'progress/', 'merge/', 'private/', 'worktrees/']) assert.ok(!st.includes('.atrium/' + f), 'git 밖: ' + f);
+  for (const f of ['records/', 'briefs/', 'progress/', 'merge/', 'private/', 'worktrees/', 'transcripts/']) assert.ok(!st.includes('.atrium/' + f), 'git 밖: ' + f);
   assert.equal(fs.existsSync(path.join(root, '.gitignore')), false, '뿌리 .gitignore는 건드리지 않는다');
   assert.ok(!(fs.readFileSync(path.join(root, '.git', 'info', 'exclude'), 'utf8').includes('.atrium')), 'info/exclude에 넣지 않는다');
   const again = ensureAtriumDir(root);
@@ -197,7 +197,7 @@ test('K1 .atrium/: 만들고 .atrium/.gitignore에 런타임 폴더만(정본은
   // 사람이 쓴 줄은 그대로, 빠진 줄만 더한다(슬래시 없는 꼴도 있는 것으로 본다)
   fs.writeFileSync(path.join(root, '.atrium', '.gitignore'), 'records/\n*.tmp');
   const more = ensureAtriumDir(root);
-  assert.deepEqual(more.ignoreAdded, ['/briefs/', '/progress/', '/merge/', '/private/', '/worktrees/']);
+  assert.deepEqual(more.ignoreAdded, ['/briefs/', '/progress/', '/merge/', '/private/', '/worktrees/', '/transcripts/']);
   const ig = fs.readFileSync(path.join(root, '.atrium', '.gitignore'), 'utf8');
   assert.ok(ig.startsWith('records/\n*.tmp\n/briefs/'), JSON.stringify(ig));
   // git 워크트리(.git이 파일): 공통 git 폴더의 info/exclude
@@ -318,7 +318,7 @@ test('P257 판: 첫 위임에 .atrium/(git 밖), 일 머리에 문서 한 마디
     assert.ok(fs.existsSync(path.join(root, '.atrium', '.gitignore')), '첫 위임 때 만든다');
     assert.ok(!fs.readFileSync(path.join(root, '.git', 'info', 'exclude'), 'utf8').includes('/.atrium/'), '옛 줄은 걷는다');
     const ev = evs(b, 'atrium_dir');
-    assert.equal(ev.length, 1); assert.equal(ev[0].data.unexcluded, true); assert.equal(ev[0].data.ignoreAdded.length, 6);
+    assert.equal(ev.length, 1); assert.equal(ev[0].data.unexcluded, true); assert.equal(ev[0].data.ignoreAdded.length, 7);
     put(root, '.atrium/docs.json', '{ "budgets": { "ARCH.md": 5 } }'); // 이제 예산 설정(예산을 넘긴 저장소)
     w1 = [...b.sessions.values()].find((x) => x.name === 'w1');
     w1.onText = async (text, s) => { if (text.includes('첫 일')) await b.branch.units.done(s, { result: 'ok', text: report }); };
@@ -420,7 +420,7 @@ test('P257 판 API: docs.status, 켜기(.atrium/·.gitignore·docs.json)·끄기
     await assert.rejects(h['docs.enable']({}, { auth: { kind: 'device' } }), (e) => e.code === 'forbidden');
     const on = await h['docs.enable']({ dir: 'docs' }, { auth: { kind: 'local' } });
     assert.equal(on.created, false); assert.equal(on.present, true); assert.equal(on.dir, '.atrium');
-    assert.equal(on.ignoreAdded.length, 6);
+    assert.equal(on.ignoreAdded.length, 7);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, '.atrium', 'docs.json'), 'utf8')), {}, 'K1: dir은 적지 않는다');
     await h['docs.disable']({}, { auth: { kind: 'local' } });
     assert.equal(docsOn(root), false);

@@ -5,6 +5,7 @@
 //   .git 안, 비밀 같은 이름(.env, 키·인증서, id_rsa, secret·token·password·credential이 든 이름)은 거절한다. 파일 하나 RECORD_FILE_MAX, 한 일에 RECORD_FILES_MAX개까지.
 // - 일(work_units.records)에 { dir, files: [{ name, bytes }], at }를 남기고, 위 세션이 받는 done 글에 "기록 <경로>"가 붙고,
 //   창(PC 카드·휴대폰)이 그 세션의 마지막 기록을 눌러 연다(records.read).
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -103,6 +104,58 @@ export function copyRecords(files, main, folder, { now = Date.now(), base = RECO
     done.push({ name, bytes: f.bytes });
   }
   return { dir: slash(dir), files: done, at: now };
+}
+
+// 모든 워커 atrium done 보고 자동 기록(done.md) 본문 생성(2026-12-31 사용자 결정)
+const SPEC_SUMMARY_MAX = 1500;
+export function formatDoneRecord({ unitId, session, result, at = Date.now(), branch = null, target = null, tip = null, spec = '', text = '', attached = [] } = {}) {
+  const iso = new Date(at).toISOString();
+  const meta = [
+    `# Done Report: ${unitId || ''}`,
+    '',
+    `- Unit: \`${unitId || ''}\``,
+    `- Worker: \`@${session || 'unknown'}\``,
+    `- Result: \`${result || ''}\``,
+    `- Timestamp: \`${iso}\``,
+  ];
+  if (branch) meta.push(`- Branch: \`${branch}\``);
+  if (target) meta.push(`- Target: \`${target}\``);
+  if (tip) meta.push(`- Commit: \`${tip}\``);
+
+  const specStr = String(spec || '').trim();
+  const specClip = specStr.length > SPEC_SUMMARY_MAX ? specStr.slice(0, SPEC_SUMMARY_MAX) + '…' : specStr;
+  const body = String(text || '').trim();
+  const parts = [meta.join('\n')];
+  if (specClip) parts.push(`## Prompt\n\n${specClip}`);
+  parts.push(`## Report\n\n${body}`);
+  if (Array.isArray(attached) && attached.length) {
+    const list = attached.map((f) => `- \`${f.name}\`${f.bytes != null ? ` (${f.bytes} B)` : ''}`).join('\n');
+    parts.push(`## Attached Records\n\n${list}`);
+  }
+  return parts.join('\n\n') + '\n';
+}
+
+// done.md를 주 체크아웃의 .atrium/records/<폴더>/에 원자적으로 쓰고 기존 --record 목록과 합친다.
+// --record 첨부 파일이 있으면 기존 카드 열기 호환성을 위해 첨부 파일을 앞에, done.md를 뒤에 둔다.
+export function writeDoneRecord(main, folder, content, { now = Date.now(), base = RECORDS_DIR, existing = null } = {}) {
+  ensureAtriumDir(main);
+  const dir = existing && existing.dir ? existing.dir : path.join(main, base, folder);
+  fs.mkdirSync(dir, { recursive: true });
+  const prevFiles = existing && Array.isArray(existing.files) ? existing.files : [];
+  const used = new Set(prevFiles.map((f) => String(f.name || '').toLowerCase()));
+  let name = 'done.md';
+  for (let i = 2; used.has(name.toLowerCase()); i++) name = `done-${i}.md`;
+  const dest = path.join(dir, name);
+  const tmp = path.join(dir, `.${name}.${process.pid}.${now}.${crypto.randomBytes(3).toString('hex')}.tmp`);
+  const buf = Buffer.from(String(content ?? ''), 'utf8');
+  try {
+    fs.writeFileSync(tmp, buf);
+    fs.renameSync(tmp, dest);
+  } catch (e) {
+    try { fs.rmSync(tmp, { force: true }); } catch {}
+    throw e;
+  }
+  return { dir: slash(dir), files: [...prevFiles, { name, bytes: buf.length }], at: existing && existing.at ? existing.at : now };
 }
 
 // 알림 줄: "기록 <경로>"(파일마다, RECORD_LINES_MAX개까지. 넘으면 폴더 한 줄). P420: lang = done 알림을 받는 세션의 언어
