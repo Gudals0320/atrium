@@ -383,7 +383,7 @@ export function readWhy(ts) {
   return out.join('; ') || 'ok';
 }
 // P291: 허용 목록을 정한다(순수). prev = { hosts, login, shrink: { key, n } }, ts = 이번에 읽은 것, lastGood = 마지막으로 잘 읽은 결과(serve 실패 때 serve를 빌린다)
-// → { hosts, login, shrink, changed, added, removed, held(줄어듦을 미룸) }
+// → { hosts, login, shrink, changed, added, removed, held(줄어듦을 미룸), missing?(유예 중인 사라진 항목) }
 export function settleHosts(prev, ts, lastGood, confirm = SHRINK_CONFIRM) {
   const p = prev || { hosts: [], login: null, shrink: null };
   // serve만 못 읽었고 이름이 같으면 마지막으로 잘 읽은 serve를 쓴다(판의 https 포트 항목이 빠지지 않게)
@@ -401,7 +401,14 @@ export function settleHosts(prev, ts, lastGood, confirm = SHRINK_CONFIRM) {
   const key = JSON.stringify([next, login]);
   const n = p.shrink && p.shrink.key === key ? p.shrink.n + 1 : 1;
   if (certainOff(ts) || n >= confirm) return { hosts: next, login, shrink: null, changed: true, added, removed, held: false };
-  return { hosts: p.hosts, login: p.login, shrink: { key, n }, changed: false, added, removed, held: true, n };
+  // 같은 로그인(!loginLost)에서 호스트/포트가 교체되면 새 항목(added)은 즉시 허용하고 사라진 항목(removed)만 유예한다.
+  // 로그인 소실·변경(loginLost)이면 보안상 새 항목도 즉시 허용하지 않는다.
+  if (!loginLost && (added.length > 0 || login !== p.login)) {
+    const merged = added.length ? [...p.hosts, ...added] : p.hosts;
+    const nextLogin = login || p.login;
+    return { hosts: merged, login: nextLogin, shrink: { key, n }, changed: true, added, removed: [], held: true, n, missing: removed };
+  }
+  return { hosts: p.hosts, login: p.login, shrink: { key, n }, changed: false, added: [], removed: [], held: true, n, missing: removed };
 }
 
 // 상태를 들고 있다가 주기마다 다시 읽는다. onChange(ts, info)는 허용 목록이 바뀔 때. info = { hosts, added, removed, why }
@@ -430,7 +437,7 @@ export class TailscaleWatch {
       this.allow = { hosts: r.hosts, login: r.login, shrink: r.shrink };
       if (!ts.error && ts.status && ts.status.running && !(ts.serve && ts.serve.error)) this.good = ts;
       const why = readWhy(ts);
-      if (r.held) { try { this.log(`tailscale: read gives hosts ${tailscaleHosts(ts).length}${r.removed.length ? ` (missing ${r.removed.join(', ')})` : ''}; ${why}; keeping hosts ${r.hosts.length} (${r.n}/${this.shrinkConfirm})`); } catch {} }
+      if (r.held) { try { this.log(`tailscale: read gives hosts ${tailscaleHosts(ts).length}${r.missing && r.missing.length ? ` (missing ${r.missing.join(', ')})` : ''}; ${why}; keeping hosts ${r.hosts.length} (${r.n}/${this.shrinkConfirm})`); } catch {} }
       if (r.changed) { try { this.onChange(ts, { hosts: r.hosts, added: r.added, removed: r.removed, why }); } catch {} }
       return ts;
     }).finally(() => { this.pending = null; });

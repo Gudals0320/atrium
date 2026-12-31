@@ -6,13 +6,13 @@ import { misdirected, misdirectedPage } from '../src/web.mjs';
 
 const NAME = 'pc.example-tailnet.ts.net';
 const status = (o = {}) => JSON.stringify({ BackendState: o.state || 'Running', Version: '1.0', Self: { UserID: 1, HostName: 'pc', DNSName: NAME + '.' }, User: { 1: { LoginName: o.login || 'me@example.com' } }, CurrentTailnet: { Name: 'example', MagicDNSSuffix: 'example-tailnet.ts.net', MagicDNSEnabled: true }, CertDomains: [NAME] });
-const serve = (port) => JSON.stringify({ Web: { [NAME + ':8443']: { Handlers: { '/': { Proxy: 'http://127.0.0.1:' + port } } } } });
+const serve = (port, httpsPort = 8443) => JSON.stringify({ Web: { [`${NAME}:${httpsPort}`]: { Handlers: { '/': { Proxy: 'http://127.0.0.1:' + port } } } } });
 const PORT = 48041;
 const FULL = [NAME, NAME + ':443', NAME + ':8443'];
 
 // 상황을 바꿔 가며 읽히는 가짜 tailscale
 function fake() {
-  const st = { status: 'ok', serve: 'ok', login: 'me@example.com' };
+  const st = { status: 'ok', serve: 'ok', login: 'me@example.com', httpsPort: 8443 };
   const run = async (bin, args) => {
     const a = args.join(' ');
     if (a === 'status --json') {
@@ -22,7 +22,7 @@ function fake() {
       if (st.status === 'missing') throw Object.assign(new Error('spawn tailscale ENOENT'), { code: 'ENOENT' });
       return status({ login: st.login });
     }
-    if (a === 'serve status --json') { if (st.serve === 'timeout') throw new Error('serve timeout'); return serve(PORT); }
+    if (a === 'serve status --json') { if (st.serve === 'timeout') throw new Error('serve timeout'); return serve(PORT, st.httpsPort); }
     throw new Error('unexpected ' + a);
   };
   return { st, run };
@@ -91,6 +91,108 @@ test('settleHosts: 늘어남은 곧바로, 다른 줄어든 결과가 섞이면 
   assert.equal(certainOff(err), false);
   assert.equal(certainOff({ installed: false }), true);
   assert.equal(SHRINK_CONFIRM, 3);
+});
+
+test('settleHosts: 같은 로그인에서 포트 교체 시 새 포트는 즉시 허용하고 옛 포트만 confirm 회수 동안 유예', () => {
+  const mk = (httpsPort, login = 'me@example.com') => ({ status: { running: true, dnsName: NAME, login }, serve: { board: { port: httpsPort } } });
+  let a = settleHosts(null, mk(10000), null);
+  assert.deepEqual(a.hosts, [NAME, `${NAME}:443`, `${NAME}:10000`]);
+  // 1회차: 10001 즉시 허용, 10000 유예
+  a = settleHosts(a, mk(10001), null);
+  assert.deepEqual(a.hosts, [NAME, `${NAME}:443`, `${NAME}:10000`, `${NAME}:10001`]);
+  assert.equal(a.changed, true);
+  assert.deepEqual(a.added, [`${NAME}:10001`]);
+  assert.deepEqual(a.removed, []);
+  assert.deepEqual(a.missing, [`${NAME}:10000`]);
+  assert.equal(a.held, true);
+  assert.equal(a.n, 1);
+  const key1 = a.shrink.key;
+  // 2회차: 목록 변화 없고 같은 shrink.key로 n 증가
+  a = settleHosts(a, mk(10001), null);
+  assert.deepEqual(a.hosts, [NAME, `${NAME}:443`, `${NAME}:10000`, `${NAME}:10001`]);
+  assert.equal(a.changed, false);
+  assert.deepEqual(a.added, []);
+  assert.deepEqual(a.removed, []);
+  assert.deepEqual(a.missing, [`${NAME}:10000`]);
+  assert.equal(a.held, true);
+  assert.equal(a.n, 2);
+  assert.equal(a.shrink.key, key1);
+  // 3회차(confirm 도달): 옛 포트 10000 최종 제거
+  a = settleHosts(a, mk(10001), null);
+  assert.deepEqual(a.hosts, [NAME, `${NAME}:443`, `${NAME}:10001`]);
+  assert.equal(a.changed, true);
+  assert.deepEqual(a.added, []);
+  assert.deepEqual(a.removed, [`${NAME}:10000`]);
+  assert.equal(a.held, false);
+  assert.equal(a.shrink, null);
+});
+
+test('settleHosts: loginLost와 added가 동시에 생기면 보안상 새 호스트를 즉시 허용하지 않는다', () => {
+  const mk = (httpsPort, login) => ({ status: { running: true, dnsName: NAME, login }, serve: { board: { port: httpsPort } } });
+  let a = settleHosts(null, mk(10000, 'me@example.com'), null);
+  assert.deepEqual(a.hosts, [NAME, `${NAME}:443`, `${NAME}:10000`]);
+  // 1회차: 다른 계정 + 새 포트 → 새 포트 미허용, 기존 목록·로그인 유지
+  a = settleHosts(a, mk(10001, 'other@example.com'), null);
+  assert.deepEqual(a.hosts, [NAME, `${NAME}:443`, `${NAME}:10000`]);
+  assert.equal(a.login, 'me@example.com');
+  assert.equal(a.changed, false);
+  assert.deepEqual(a.added, []);
+  assert.deepEqual(a.removed, []);
+  assert.deepEqual(a.missing, [`${NAME}:10000`]);
+  assert.equal(a.held, true);
+  assert.equal(a.n, 1);
+  // 2회차: 그대로 유지
+  a = settleHosts(a, mk(10001, 'other@example.com'), null);
+  assert.deepEqual(a.hosts, [NAME, `${NAME}:443`, `${NAME}:10000`]);
+  assert.equal(a.login, 'me@example.com');
+  assert.equal(a.changed, false);
+  assert.equal(a.held, true);
+  assert.equal(a.n, 2);
+  // 3회차(confirm 도달): 계정과 포트 함께 전환
+  a = settleHosts(a, mk(10001, 'other@example.com'), null);
+  assert.deepEqual(a.hosts, [NAME, `${NAME}:443`, `${NAME}:10001`]);
+  assert.equal(a.login, 'other@example.com');
+  assert.equal(a.changed, true);
+  assert.deepEqual(a.added, [`${NAME}:10001`]);
+  assert.deepEqual(a.removed, [`${NAME}:10000`]);
+  assert.equal(a.held, false);
+  // 로그인 소실(null) + 새 포트도 마찬가지로 즉시 허용하지 않는다
+  let b = settleHosts(null, mk(10000, 'me@example.com'), null);
+  b = settleHosts(b, mk(10001, null), null);
+  assert.deepEqual(b.hosts, [NAME, `${NAME}:443`, `${NAME}:10000`]);
+  assert.equal(b.login, 'me@example.com');
+  assert.equal(b.changed, false);
+  assert.equal(b.held, true);
+});
+
+test('TailscaleWatch.refresh: 포트 교체 시 1회차에 새 포트 즉시 허용·onChange 호출, 3회차에 옛 포트 제거', async () => {
+  const f = fake(); f.st.httpsPort = 10000;
+  const logs = []; const changes = [];
+  const w = new TailscaleWatch({ port: PORT, bin: 't', run: f.run, log: (m) => logs.push(m), onChange: (ts, info) => changes.push(info) });
+  await w.refresh();
+  assert.deepEqual(w.hosts(), [NAME, `${NAME}:443`, `${NAME}:10000`]);
+  assert.equal(changes.length, 1);
+  // 포트 10000 → 10001 교체
+  f.st.httpsPort = 10001;
+  // 1회차: 10001 즉시 허용, 10000 유예
+  await w.refresh();
+  assert.deepEqual(w.hosts(), [NAME, `${NAME}:443`, `${NAME}:10000`, `${NAME}:10001`]);
+  assert.equal(changes.length, 2);
+  assert.deepEqual(changes[1].added, [`${NAME}:10001`]);
+  assert.deepEqual(changes[1].removed, []);
+  assert.match(logs.at(-1), /missing .*10000/);
+  assert.match(logs.at(-1), /keeping hosts 4 \(1\/3\)/);
+  // 2회차: onChange 중복 호출 없음, 유예 카운트 2/3
+  await w.refresh();
+  assert.deepEqual(w.hosts(), [NAME, `${NAME}:443`, `${NAME}:10000`, `${NAME}:10001`]);
+  assert.equal(changes.length, 2);
+  assert.match(logs.at(-1), /keeping hosts 4 \(2\/3\)/);
+  // 3회차: 옛 포트 10000 제거, onChange에 removed만 보고
+  await w.refresh();
+  assert.deepEqual(w.hosts(), [NAME, `${NAME}:443`, `${NAME}:10001`]);
+  assert.equal(changes.length, 3);
+  assert.deepEqual(changes[2].added, []);
+  assert.deepEqual(changes[2].removed, [`${NAME}:10000`]);
 });
 
 const A = '100.101.102.103';
