@@ -241,7 +241,8 @@ export function mergeWindow(prev, next, now = Date.now(), { live = true, changed
     const pAt = num(prev.at) ? prev.at : 0, nAt = num(next.at) ? next.at : 0;
     if (probeRules(next) && nAt >= pAt) return { ...next, resetsAt }; // 지금 서버 값이라 낮아도 받는다
     if (dropped(prev, next) && nAt >= pAt) return { ...next, resetsAt, drop: { at: nAt } }; // 초기화권: 반올림 차이로는 설명되지 않게 낮다
-    const keep = prev.drop ? { drop: prev.drop } : {}; // 초기화 자국은 그 창이 끝날 때까지 잇는다
+    const probed = prev.source === 'probe:agy' || !!prev.probed;
+    const keep = { ...(prev.drop ? { drop: prev.drop } : {}), ...(probed && next.source !== 'probe:agy' ? { probed: true } : {}) }; // 초기화 자국·AGY 탐침 기준은 그 창이 끝날 때까지 잇는다
     if (next.usedPct > prev.usedPct) {
       if (probeRules(prev) && !live) return prev; // 쉬는 세션의 옛 값이 탐침 값을 다시 올리지 않는다
       return prev.drop && !afterDrop(next, prev.drop, changed) ? prev : { ...next, resetsAt, ...keep };
@@ -251,6 +252,8 @@ export function mergeWindow(prev, next, now = Date.now(), { live = true, changed
   }
   if (prev.resetsAt <= now) return next.resetsAt >= prev.resetsAt ? next : prev; // 지난 창 → 새 창
   if (next.resetsAt <= now) return prev; // 리셋 전 마지막 응답을 든 쉬는 세션의 지난 창 값
+  if (next.source === 'probe:agy' && !isProbeW(prev)) return next; // AGY 탐침(서버 진실)은 리셋 시각이 어긋난 상태 줄 값을 덮어 복구한다
+  if ((prev.source === 'probe:agy' || prev.probed) && !isProbeW(next)) return prev; // 유효한 AGY 탐침 창이 끝나기 전에 리셋 시각이 어긋난 상태 줄 값이 새 창으로 덮지 못한다
   if (next.resetsAt > prev.resetsAt) return next; // 더 늦은 리셋 = 새 창
   return prev; // 더 이른 리셋의 옛 창(일정이 바뀐 뒤 쉬는 세션이 든 값)
 }

@@ -193,3 +193,45 @@ test('usage-rework AGY는 같은 창에서 값이 조금 내려가도 탐침 값
   b.report('agy', line(0.77), null, { live: true });
   assert.deepEqual(wins()[0], ['gemini-weekly', 23, now], '일하는 세션이 쓴 만큼은 오른다');
 });
+
+test('usage-rework AGY: 상태 줄이 0% + 21시간 늦은 리셋 시각을 먼저 또는 나중에 보내도 probe:agy 값이 유지·복구되고, 실제 리셋 뒤에는 새 창으로 전환된다', async () => {
+  const realReset = Date.parse('2027-01-06T07:49:32Z');
+  const bogusReset = realReset + 21 * H;
+  let now = Date.parse('2026-12-31T07:49:32Z');
+  const probeOut = () => ({ num_turns: 0, command: { name: 'usage', data: { groups: [{ buckets: [
+    { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.8924, reset_time: '2027-01-06T07:49:32Z' },
+  ] }] } } });
+  const bogusLine = (rf = 1) => ({ quota: { 'gemini-weekly': { remaining_fraction: rf, reset_time: new Date(bogusReset).toISOString() } } });
+  const makeBook = () => new UsageBook({ store: memStore(), now: () => now, account: MAIN, settings: () => ({}), pollMs: 0, probe: { agy: async () => agyProbeUsageOf(JSON.stringify(probeOut()), now).entry } });
+  const winOf = (b) => b.get().providers.agy.windows.find((w) => w.id === 'gemini-weekly');
+
+  // 1) 상태 줄이 0% + 21시간 늦은 리셋을 먼저 보낸 뒤 probe:agy가 도착 → probe:agy로 복구
+  const b1 = makeBook();
+  b1.report('agy', bogusLine(1), null, { live: true });
+  assert.deepEqual([winOf(b1).usedPct, winOf(b1).resetsAt, winOf(b1).source], [0, bogusReset, 'statusline']);
+  now += 10 * MIN;
+  await b1.runProbe('agy', b1.probe.agy);
+  assert.deepEqual([winOf(b1).usedPct, winOf(b1).resetsAt, winOf(b1).source], [10.8, realReset, 'probe:agy'], 'probe:agy가 어긋난 상태 줄 값을 복구한다');
+
+  // 2) probe:agy가 먼저 들어온 뒤 상태 줄이 0% + 21시간 늦은 리셋을 보내도 덮어쓰지 못한다(live·idle 모두)
+  now += MIN;
+  b1.report('agy', bogusLine(1), null, { live: true });
+  assert.deepEqual([winOf(b1).usedPct, winOf(b1).resetsAt, winOf(b1).source], [10.8, realReset, 'probe:agy'], '일하는 세션의 어긋난 상태 줄이 덮지 못한다');
+  now += MIN;
+  b1.report('agy', bogusLine(0.5), null, { live: false });
+  assert.deepEqual([winOf(b1).usedPct, winOf(b1).resetsAt, winOf(b1).source], [10.8, realReset, 'probe:agy'], '쉬는 세션의 어긋난 상태 줄이 덮지 못한다');
+
+  // 2b) probe:agy 뒤 같은 창에서 정상 live 상태 줄로 값이 올라 source가 statusline이 돼도, 어긋난 상태 줄이 다시 덮지 못한다
+  now += MIN;
+  b1.report('agy', { quota: { 'gemini-weekly': { remaining_fraction: 0.88, reset_time: '2027-01-06T07:49:32Z' } } }, null, { live: true });
+  assert.deepEqual([winOf(b1).usedPct, winOf(b1).resetsAt, winOf(b1).source], [12, realReset, 'statusline']);
+  now += MIN;
+  b1.report('agy', bogusLine(1), null, { live: true });
+  assert.deepEqual([winOf(b1).usedPct, winOf(b1).resetsAt, winOf(b1).source], [12, realReset, 'statusline'], '탐침 기준 창은 정상 상태 줄 뒤에도 어긋난 상태 줄에 덮이지 않는다');
+
+  // 3) 실제 리셋 시각이 지난 뒤(prev.resetsAt <= now)에는 새 창으로 정상 전환된다
+  now = realReset + MIN;
+  const nextReset = realReset + 7 * 24 * H;
+  b1.report('agy', { quota: { 'gemini-weekly': { remaining_fraction: 0.98, reset_time: new Date(nextReset).toISOString() } } }, null, { live: true });
+  assert.deepEqual([winOf(b1).usedPct, winOf(b1).resetsAt, winOf(b1).source], [2, nextReset, 'statusline'], '실제 리셋 뒤에는 새 창으로 전환된다');
+});
