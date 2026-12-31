@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { parseRevParse } from './git.mjs'; // P413: 링크 워크트리의 주 저장소
-import { briefText } from './texts/brief.mjs'; // P418: 판 안내문·일 기록 한 줄·플러그인 설명은 언어별 사전(texts/brief.mjs). 안에 드는 규칙(P204 동료, P360 되살리기, P364·P368 know, P396 예약)도 거기서 잇는다
+import { briefText, buildBoardPrompt } from './texts/brief.mjs'; // P418: 판 안내문·일 기록 한 줄·플러그인 설명은 언어별 사전(texts/brief.mjs). 안에 드는 규칙(P204 동료, P360 되살리기, P364·P368 know, P396 예약)도 거기서 잇는다
 import { langOf } from './lang.mjs';
 import { cardFallback } from './session-card.mjs'; // clear-card: 판이 답하지 않을 때 찍을 한 줄
 
@@ -142,7 +142,7 @@ export const RECORD_RULES = { en: briefText('en', 'recordRule'), ko: briefText('
 export const RECORD_RULE = RECORD_RULES.ko;
 export const BOARD_SYSTEM_PROMPTS = { en: briefText('en', 'boardPrompt'), ko: briefText('ko', 'boardPrompt') };
 export const BOARD_SYSTEM_PROMPT = BOARD_SYSTEM_PROMPTS.ko;
-export const boardSystemPrompt = (lang) => BOARD_SYSTEM_PROMPTS[langOf(lang)];
+export const boardSystemPrompt = (lang, opts) => (opts && opts.hasTopics === false ? buildBoardPrompt(lang, opts) : BOARD_SYSTEM_PROMPTS[langOf(lang)]);
 // P8(K2): skills는 더할 스킬 { 이름: SKILL.md 글 }, bin은 Bash 도구 PATH에 오르는 명령 { 파일 이름: 글 }(플러그인 bin/)
 // P129: 옛 터미널 스킬(P4~P116에 둔 것)은 지운다
 const OLD_TERMINAL_SKILL = 'herdr';
@@ -162,6 +162,8 @@ export function writeBoardPlugin({ dir, skills = {}, bin = {}, lang = 'ko' }) {
   for (const old of OLD_PLUGIN_NAMES) { const r = path.join(dir, old); if (fs.existsSync(r)) writePluginAt(r, old, { skills, bin, lang }); }
   const promptFile = path.join(dir, 'board-system-prompt.md');
   fs.writeFileSync(promptFile, boardSystemPrompt(lang) + '\n');
+  const promptNoKnowFile = path.join(dir, 'board-system-prompt-no-know.md'); // .atrium/topics/*.md 없는 워크스페이스용 안내문
+  fs.writeFileSync(promptNoKnowFile, buildBoardPrompt(lang, { hasTopics: false }) + '\n');
   const compactNoticeFile = path.join(dir, 'compact-notice.md'); // P443: 압축 뒤 알림(compactHook이 읽는다)
   fs.writeFileSync(compactNoticeFile, briefText(lang, 'compactNotice') + '\n');
   const compactNoticeScript = path.join(dir, 'compact-notice.mjs'); // P443: compactHook이 부르는 스크립트(옆 알림 파일을 바이트 그대로 찍는다)
@@ -169,7 +171,7 @@ export function writeBoardPlugin({ dir, skills = {}, bin = {}, lang = 'ko' }) {
   const sessionCardScript = path.join(dir, 'session-card.mjs'); // clear-card: 신원 카드 hook 스크립트(판에 카드를 묻는다)
   fs.writeFileSync(sessionCardScript, SESSION_CARD_SCRIPT);
   fs.writeFileSync(path.join(dir, 'session-card-fallback.md'), cardFallback(lang) + '\n'); // 판이 답하지 않을 때 한 줄(플러그인 언어)
-  return { pluginDir: slash(root), systemPromptFile: slash(promptFile), compactNoticeFile: slash(compactNoticeFile), compactNoticeScript: slash(compactNoticeScript), sessionCardScript: slash(sessionCardScript) };
+  return { pluginDir: slash(root), systemPromptFile: slash(promptFile), systemPromptNoKnowFile: slash(promptNoKnowFile), compactNoticeFile: slash(compactNoticeFile), compactNoticeScript: slash(compactNoticeScript), sessionCardScript: slash(sessionCardScript) };
 }
 // P443: 압축 뒤 알림 스크립트 글. 자기 자리(import.meta.url)의 옆 파일을 읽어 문자 변환 없이 stdout에 쓴다(UTF-8 그대로)
 export const COMPACT_NOTICE_SCRIPT = "import fs from 'node:fs';\nprocess.stdout.write(fs.readFileSync(new URL('./compact-notice.md', import.meta.url)));\n";
@@ -179,14 +181,19 @@ export const SESSION_CARD_SCRIPT = "import fs from 'node:fs';\nimport http from 
 // P115: Claude Code 밖 하네스에 주는 파일. binDir에 플러그인 bin/과 같은 명령(atrium, mtask)을 두고(그 세션의 PATH 앞에 둔다),
 // dir에 하네스와 상관없는 안내문 파일(harness-system-prompt.md)을 쓴다 → { binDir, promptFile }
 // P184: lib = { '<상대 경로>': 글 }이면 binDir/lib/ 아래에 쓴다(atrium 명령의 코드. 샌드박스 Codex가 판 코드 폴더를 읽지 못해도 되게)
-export function writeHarnessFiles({ dir, binDir, bin = {}, prompt, lib = null }) {
+export function writeHarnessFiles({ dir, binDir, bin = {}, prompt, promptNoKnow = null, lib = null }) {
   fs.mkdirSync(binDir, { recursive: true });
   if (lib) for (const [rel, text] of Object.entries(lib)) { const f = path.join(binDir, 'lib', ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); }
   for (const [name, text] of Object.entries(bin)) { const f = path.join(binDir, name); fs.writeFileSync(f, text); try { fs.chmodSync(f, 0o755); } catch {} }
   fs.mkdirSync(dir, { recursive: true });
   const promptFile = path.join(dir, 'harness-system-prompt.md');
   fs.writeFileSync(promptFile, prompt + '\n');
-  return { binDir: path.resolve(binDir), promptFile: slash(promptFile) };
+  let promptNoKnowFile = null;
+  if (promptNoKnow) {
+    promptNoKnowFile = path.join(dir, 'harness-system-prompt-no-know.md');
+    fs.writeFileSync(promptNoKnowFile, promptNoKnow + '\n');
+  }
+  return { binDir: path.resolve(binDir), promptFile: slash(promptFile), ...(promptNoKnowFile ? { promptNoKnowFile: slash(promptNoKnowFile) } : {}) };
 }
 // P115: 세션 토큰 파일(Claude Code 밖 하네스의 atrium이 읽는다). 친 줄과 셸 기록에 토큰이 남지 않게 env 대신 판 데이터 폴더의 세션별 파일에 둔다
 export const tokenFileOf = (sessionsDir, sessionId) => path.join(sessionsDir, `${sessionId}.token`);

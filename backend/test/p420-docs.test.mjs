@@ -152,9 +152,9 @@ test('P420 DocWatch: 경고·규칙·한 줄·일 머리 한 마디·atrium docs
   const enLine = w.pending.get(en.sessionId); const koLine = w.pending.get(ko.sessionId);
   assert.ok(enLine.startsWith('[Atrium] Docs check (not blocking): ')); noKo(enLine, 'warn en');
   assert.equal(koLine, NEW.warnLine(await NEW.checkDocs(root), 'ko')); assert.ok(koLine.startsWith('[Atrium] 문서 점검(막지 않는다): '));
-  // 일 머리 셋째 줄 끝
-  assert.equal(w.headerTail(sess('w1', 'en')), NEW.workerTail('.atrium', 'en'));
-  assert.equal(w.headerTail(sess('w1', 'ko')), NEW.workerTail('.atrium', 'ko')); // K3: 글은 바뀌었다(p257)
+  // 일 머리 셋째 줄 끝(topics 없는 저장소는 atrium know 문구 생략)
+  assert.equal(w.headerTail(sess('w1', 'en')), NEW.workerTail('.atrium', 'en', null, { hasTopics: false }));
+  assert.equal(w.headerTail(sess('w1', 'ko')), NEW.workerTail('.atrium', 'ko', null, { hasTopics: false }));
   // atrium docs(부른 세션의 언어): 결과 줄, 지휘 세션 줄, 문제 글
   const ve = await w.verb(en, {});
   noKo(ve.lines.join('\n'), 'verb en'); ve.problems.forEach((p) => noKo(p.text, 'problem'));

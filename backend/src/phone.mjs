@@ -229,8 +229,8 @@ export function phoneHandlers(b) {
       if (!d) throw Object.assign(new Error('delivery not found'), { code: 'not_found' });
       return { deliveryId: d.deliveryId, text: clip(String(d.text ?? ''), DELIVERY_TEXT_MAX) };
     },
-    // 세션 화면을 떠났다
-    'phone.close': (p, c) => { if (c) c.phoneOpen = null; return { ok: true }; },
+    // 세션 화면을 떠났다. session을 넘기면 지금 연 세션과 같을 때만 비운다(세션 전환 중 이전 화면 언마운트가 새 phoneOpen을 지우는 경합 방지)
+    'phone.close': (p, c) => { if (c && (!p || !p.session || c.phoneOpen === String(p.session))) c.phoneOpen = null; return { ok: true }; },
     // 기록 더 보기: before(seq)보다 앞의 사람·에이전트 글 limit개(최근 것부터 차례로)
     'phone.history': (p) => {
       const s = b.resolve(p.session);

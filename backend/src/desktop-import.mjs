@@ -321,7 +321,7 @@ export class DesktopImport {
     const extra = b.branch ? b.branch.settingsExtra(id) : {};
     const settingsPath = writeSessionSettings({ file: path.join(cfg.sessionsDir, `${id}.json`), hookUrl: b.hookUrl, token: hookToken, sessionId: id, timeoutSec: cfg.hookTimeoutSec, ...extra });
     const lang = typeof b.boardLang === 'function' ? b.boardLang() : 'en'; // P418: 가져온 대화도 판 세션이라 판 언어의 안내문·스킬
-    const launch = { sessionId: id, settingsPath, permissionMode, model, effort, extraArgs: [], ...(typeof b.pluginFor === 'function' ? b.pluginFor({ lang }) : b.plugin || {}) };
+    const launch = { sessionId: id, settingsPath, permissionMode, model, effort, extraArgs: [], ...(typeof b.pluginFor === 'function' ? b.pluginFor({ lang, cwd, workspaceKey: ws.key, wsRoot: ws.root }) : b.plugin || {}) };
     const resumeArgv = buildResumeArgv({ claudeCommand: cfg.claudeCommand, ...launch });
     const now = Date.now();
     const rt = newRuntime({ kind: 'claude', hooked: true });

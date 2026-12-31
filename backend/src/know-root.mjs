@@ -71,3 +71,36 @@ export function sessionTreeOf(s, wsRoot, wsKey = s && s.workspaceKey) {
 }
 // 색인이 필요 없는 읽기(know --for, docs 점검)가 쓸 세션의 체크아웃 | null
 export const sessionCheckoutOf = (s, wsRoot, wsKey) => sessionTreeOf(s, wsRoot, wsKey).root;
+
+// 뿌리 아래 .atrium/topics/에 마크다운(.md) 정본 파일이 하나라도 있는가
+export function hasTopicDocs(root) {
+  if (!root) return false;
+  const walk = (dir) => {
+    const ents = fs.readdirSync(dir, { withFileTypes: true });
+    for (const e of ents) {
+      if (e.isFile() && /\.md$/i.test(e.name)) return true;
+      if (e.isDirectory() && walk(path.join(dir, e.name))) return true;
+    }
+    return false;
+  };
+  try {
+    const dir = path.join(root, '.atrium', 'topics');
+    return isDir(dir) && walk(dir);
+  } catch { return false; }
+}
+
+// 세션의 워크스페이스(또는 워크트리 체크아웃)에 .atrium/topics/*.md 정본이 있는가.
+// 세션 정보가 없거나 이 PC에서 읽을 수 없는 미대응 원격 워크스페이스면 기존 동작대로 true를 돌려준다
+export function sessionHasTopics(s, { wsRoot = null, wsKey = null, remote = null } = {}) {
+  if (!s) return true;
+  if (remote && !wsRoot) return true;
+  if (wsRoot) {
+    const tree = sessionCheckoutOf(s, wsRoot, wsKey || s.workspaceKey);
+    return hasTopicDocs(tree) || hasTopicDocs(wsRoot);
+  }
+  if (s.cwd) {
+    const top = checkoutTopOf(s.cwd);
+    return hasTopicDocs(top || s.cwd);
+  }
+  return true;
+}

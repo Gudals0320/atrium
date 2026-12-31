@@ -107,7 +107,6 @@ export const TEXTS = {
       Your own unit's (session name, PNNN of the current task) work files, records, board tasks and done reports are text you already have, so they are left out. --self puts them in
       Canon files are kept from being pushed out by records. A source cited by a topic file is tagged "→ in canon: <topic>:L<line>"; superseded or retired results are folded per replacement and moved back. The root .ignore and know.json "ignore" keep paths out
   atrium know --for <path|word> [...]   Canon routing before searching: the .atrium/topics files whose scope line or the ARCH.md routing table covers those paths (globs) or words (partial match), with the first line of their current-standard section
-  atrium know open <pointer> [--context n]   The source text (only indexed sources; quotes from human conversations are masked)
   atrium know unit <PNNN>       That unit's work files, records, reviews, board tasks (spec, done report), code comments and commits, regardless of rank
   atrium know build [--full]    Rebuild the index (--full from scratch) · atrium know --usage [--since <date|7d>]  usage summary (calls and characters per session and day)
   atrium guide                  This usage guide
@@ -226,7 +225,6 @@ This command works only in sessions the board launched. There are no other board
       네 단위(세션 이름·지금 일의 PNNN)의 작업 파일·기록·판 일·done은 이미 가진 글이라 뺀다. --self면 넣는다
       정본은 기록에 밀려 사라지지 않게 우대한다. topic 파일이 인용한 원천에는 "→ 정본 반영: <topic>:L<줄>"이 붙고, 대체·걷어냄 결과는 같은 대체끼리 접어 뒤로 미룬다. 루트 .ignore와 know.json "ignore"의 경로는 넣지 않는다
   atrium know --for <경로|주제어> [...]   찾기 전 정본 라우팅: 그 경로(글로브)·주제어(부분 일치)를 관할하는 .atrium/topics 파일(관할 줄·ARCH.md 라우팅 표)과 "지금 기준" 첫 줄
-  atrium know open <포인터> [--context n]   원문(색인에 든 원천만, 사람 대화 인용은 가림)
   atrium know unit <PNNN>       그 단위의 작업 파일·기록·검토·판 일(spec·done 보고)·코드 주석·커밋을 순위와 상관없이
   atrium know build [--full]    색인 다시 짓기(--full은 처음부터) · atrium know --usage [--since <날짜|7d>]  사용 집계(세션·날짜별 호출 수와 글자 수)
   atrium guide                  이 사용법

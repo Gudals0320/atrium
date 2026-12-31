@@ -45,7 +45,7 @@ export const TEXTS = {
   brief <name>                            Summary for picking work back up (last prompt and answer, state, question)
   res                                     Resource use (memory per session, terminal controller processes, how many run at once)
   usage [--json]                          Subscription usage (Claude, Codex and AGY limit windows, time to reset, credits)
-  know "<question>" --ws repo [-k N] [--kind kind] [--before time|commit] · know --for <path|word> [...] --ws repo · know open <pointer> --ws repo · know unit <PNNN> --ws repo · know build --ws repo [--full] · know --usage [--since date|7d]   Search work knowledge and see how it is used (P364)
+  know "<question>" --ws repo [-k N] [--kind kind] [--before time|commit] · know --for <path|word> [...] --ws repo · know unit <PNNN> --ws repo · know build --ws repo [--full] · know --usage [--since date|7d]   Search work knowledge and see how it is used (P364)
   docs [init|on|off] [--ws repo] [--only brief,arch,plan]   Docs check results (P257). on makes .atrium/ (runtime folders outside git) and turns the check on, off turns it off. init writes .atrium/BRIEF, ARCH and PLAN templates (missing files only) and docs.json (P346)
   sleep [<repo>]                          Put a project's agent sessions (Claude Code, Codex, opencode, pi, AGY) to sleep. Without a repo, every idle project
   wake <repo|name>                        Resume the existing conversation. A repo wakes all its sleeping sessions; a name wakes that session (or its project, if the whole project is asleep)
@@ -284,7 +284,7 @@ ${features}
   brief <이름>                              작업 재개를 위한 요약 (마지막 요청·응답, 상태, 질문)
   res                                     리소스 사용량 (세션별 메모리, 터미널 제어 프로세스, 동시 실행 수)
   usage [--json]                          구독 사용량 (Claude·Codex·AGY의 한도 창 사용률, 리셋까지 남은 시간, 크레딧)
-  know "<물음>" --ws 리포 [-k N] [--kind 종류] [--before 시각|커밋] · know --for <경로|주제어> [...] --ws 리포 · know open <포인터> --ws 리포 · know unit <PNNN> --ws 리포 · know build --ws 리포 [--full] · know --usage [--since 날짜|7d]   작업 지식 찾기와 사용 집계 (P364)
+  know "<물음>" --ws 리포 [-k N] [--kind 종류] [--before 시각|커밋] · know --for <경로|주제어> [...] --ws 리포 · know unit <PNNN> --ws 리포 · know build --ws 리포 [--full] · know --usage [--since 날짜|7d]   작업 지식 찾기와 사용 집계 (P364)
   docs [init|on|off] [--ws 리포] [--only brief,arch,plan]   문서 점검 결과 (P257). on은 .atrium/(런타임 폴더만 git 밖)을 만들고 점검을 켜고, off는 끈다. init은 .atrium/ 아래 BRIEF·ARCH·PLAN 틀(없는 파일만)과 docs.json (P346)
   sleep [<리포>]                            프로젝트의 에이전트 세션(Claude Code, Codex, opencode, pi, AGY)을 절전 모드로 전환. 생략하면 대기 중인 프로젝트 전체에 적용
   wake <리포|이름>                            기존 대화로 재개. 리포면 절전 중인 모든 세션, 이름이면 그 세션(프로젝트 전체가 절전되었으면 그 프로젝트)

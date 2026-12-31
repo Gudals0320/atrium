@@ -37,7 +37,7 @@ import { ATRIUM_DIR, checkDocs, docsOn, loadDocConfig, docPlace, problemSig, war
 import { langFor, boardLang } from './notice-lang.mjs';
 import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/docs.mjs';
-import { localRootOf, sessionCheckoutOf, sessionTreeOf } from './know-root.mjs'; // k15: 원격 워크스페이스·워크트리 워커의 뿌리. lead-canon: 워크트리 세션 가르기
+import { localRootOf, sessionCheckoutOf, sessionTreeOf, hasTopicDocs } from './know-root.mjs'; // k15: 원격 워크스페이스·워크트리 워커의 뿌리. lead-canon: 워크트리 세션 가르기
 import { route, topicTable } from './know-core.mjs'; // k21(#22 M22): 일 머리의 관할 정본 줄(headerOf가 동기라 정적으로 읽는다)
 import { TOPIC_PATH } from './know-text.mjs';
 import { hintsOfTask } from './know.mjs';
@@ -386,7 +386,10 @@ export class DocWatch {
   //   info: 줄을 만든 시간(canonMs)을 돌려받는 그릇(work-units dispatch의 unit_try 이벤트)
   headerTail(to, spec = null, info = null) {
     const root = to ? this.onRoot(to) : null;
-    return root ? workerTail(loadDocConfig(root).config.dir, this.langOf(to), spec ? this.canonOf(to, root, spec, info) : null) : null;
+    if (!root) return null;
+    const tree = sessionCheckoutOf(to, root) || root;
+    const hasTopics = hasTopicDocs(tree) || hasTopicDocs(root);
+    return workerTail(loadDocConfig(root).config.dir, this.langOf(to), spec ? this.canonOf(to, root, spec, info) : null, { hasTopics });
   }
   // k21(#22 M22, 좁힌 I2): 지시와 작업 파일에 적힌 경로(hintsOfTask, 힌트 줄 먼저)를 관할 표(route, 글로브만)에 태워 나온 topic 경로 → [경로] | null.
   //   본문·발췌는 붙이지 않는다. 읽는 트리는 받는 세션의 체크아웃(없으면 워크스페이스 뿌리), .atrium/topics가 없으면 route를 부르지 않는다.

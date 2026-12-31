@@ -118,7 +118,9 @@ test('k21 (나): 경로가 없거나 관할에 맞지 않거나 topics 폴더가
   const r2 = repo({ topics: false }); const B2 = board(r2);
   const w2 = B2.sess({});
   const u2 = B2.unit(w2, 'backend/src/a.mjs 고치기');
-  assert.equal(B2.U.headerOf(u2), B2.expect(u2, w2));
+  const noTopics = workerTail(DIR, 'ko', null, { hasTopics: false });
+  assert.equal(B2.U.headerOf(u2), unitHeader({ parent: B2.U.nameOf(u2.from), unitId: u2.id, kind: 'claude', docs: noTopics, lang: 'ko' }));
+  assert.equal(B2.U.headerOf(u2).includes('atrium know'), false);
 });
 
 test('k21 (다): 워크트리 워커는 가지에만 있는 topic을 받고, 작업 트리를 아직 모르는 갓 띄운 -w 워커는 주 체크아웃으로 판정한다', () => {
