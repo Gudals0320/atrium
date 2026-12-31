@@ -3,7 +3,9 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Markdown } from './Markdown.jsx';
 import { useT } from './lib/i18n.js';
-import { closeDocViewer, docBaseName, docKindOf, getDocViewer, subscribeDocViewer, webFileUrl } from './lib/doc-viewer.js';
+import { closeDocViewer, docBaseName, docExtOf, docKindOf, getDocViewer, subscribeDocViewer, webFileUrl } from './lib/doc-viewer.js';
+import { isIOS, isStandalone } from './lib/pwa.js';
+import './read.css';
 
 const overlayStyle = {
   position: 'fixed', inset: 0, zIndex: 9500,
@@ -47,6 +49,9 @@ const imgWrapStyle = {
 const imgStyle = {
   maxWidth: '100%', maxHeight: '78vh', objectFit: 'contain', borderRadius: '6px',
 };
+const frameStyle = {
+  width: '100%', height: '78vh', border: 0, borderRadius: '6px', background: '#fff', display: 'block',
+};
 
 export function DocViewer() {
   const t = useT();
@@ -86,18 +91,26 @@ export function DocViewer() {
   const name = docBaseName(filePath);
   const rawUrl = webFileUrl(filePath);
   const dlUrl = webFileUrl(filePath, { download: true });
+  const iosPwa = isIOS() && isStandalone();
 
   return (
     <div style={overlayStyle} data-role="doc-viewer" onClick={(e) => { if (e.target === e.currentTarget) closeDocViewer(); }}>
       <div style={panelStyle} role="dialog" aria-modal="true" aria-label={name}>
         <div style={headStyle}>
           <span style={titleStyle} title={filePath}>{name}</span>
-          <a href={rawUrl} target="_blank" rel="noopener noreferrer" style={btnStyle}>{t('docViewer.newTab')}</a>
+          {!iosPwa && <a href={rawUrl} target="_blank" rel="noopener noreferrer" style={btnStyle}>{t('docViewer.newTab')}</a>}
           <a href={dlUrl} download={name} style={btnStyle}>{t('docViewer.download')}</a>
           <button type="button" style={btnStyle} onClick={closeDocViewer} aria-label={t('docViewer.close')}>✕</button>
         </div>
-        <div style={bodyStyle}>
-          {kind === 'image' ? (
+        <div className="rv-ans mt-doc-body" style={bodyStyle}>
+          {kind === 'tab' ? (
+            <iframe
+              src={rawUrl}
+              title={name}
+              style={frameStyle}
+              sandbox={docExtOf(filePath) === '.pdf' ? undefined : 'allow-scripts allow-forms allow-popups'}
+            />
+          ) : kind === 'image' ? (
             state.error
               ? <div style={{ color: 'var(--bad, #f26d6d)', fontSize: '13px' }}>{t('docViewer.failed', { error: state.error })}</div>
               : <div style={imgWrapStyle}><img src={rawUrl} alt={name} style={imgStyle} onError={() => setState({ loading: false, text: '', error: 'load_failed' })} /></div>

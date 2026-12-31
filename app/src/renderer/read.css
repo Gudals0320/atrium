@@ -45,6 +45,8 @@
 .cut > .rv-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines, 4); overflow: hidden; }
 .rv-more { display: block; margin: 3px 0 0; padding: 0; border: 0; background: none; color: inherit; font-size: .86em !important; font-weight: 650 !important; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .rv-ans { cursor: text; user-select: text; -webkit-user-select: text; overflow-wrap: anywhere; }
+/* 전달 문서 모달(DocViewer.jsx): .rv 바깥에서도 마크다운·코드·표·수식의 글꼴과 줄간격을 맞춘다 */
+.mt-doc-body { font-family: var(--font-ui); font-size: 15px; line-height: 1.6; color: var(--text); }
 .rv-ans .mt-md { line-height: inherit; word-break: normal; }
 .rv-ans .mt-md > :first-child { margin-top: 0; } .rv-ans .mt-md > :last-child { margin-bottom: 0; }
 .rv-ans p { margin: 0 0 8px; white-space: pre-wrap; }
