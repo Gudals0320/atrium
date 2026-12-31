@@ -427,3 +427,49 @@ test('sentAt이 기록 시각보다 몇 초 뒤여도(느린 terminal.send) 첫 
   assert.equal(r2.messages[0].who.k, 'human', '큐 대기 중 터미널에 직접 친 짧은 글은 사람 글로 남아야 한다');
   assert.equal(r2.messages[1].did, 'd-long-queued', '뒤늦게 들어간 전달은 자기 줄에 붙어야 한다');
 });
+
+test('연속 스티어링 2건이 \\n으로 합쳐진 단일 user 기록 행에 들어가면 pend에서 제거된다', async () => {
+  const x = board(), now = Date.now(), s = x.add('ag');
+  // 대화 시작 글이 먼저 있어 이후 전달들이 현재 대화(first 이후)의 전달로 잡힌다
+  put(x.file('ag'), [{ type: 'user', timestamp: new Date(now - 60000).toISOString(), message: { role: 'user', content: '앞 글' } }]);
+  // 연속 typed 스티어링 2건(이미지 경로 치환 포함 케이스도 함께 검증)
+  x.b.store.insertDelivery({ deliveryId: 'd-steer-1', sessionId: s.sessionId, text: '첫 번째 스티어링 지시\n세부 조건 포함', status: 'queued', origin: 'human', createdAt: now - 10000 });
+  x.b.store.updateDelivery('d-steer-1', { status: 'confirmed', reason: 'typed', sentAt: now - 9500, confirmedAt: now - 9500 });
+  x.b.store.insertDelivery({ deliveryId: 'd-steer-2', sessionId: s.sessionId, text: '두 번째 스티어링 지시 C:/t/a.png', status: 'queued', origin: 'human', createdAt: now - 8000 });
+  x.b.store.updateDelivery('d-steer-2', { status: 'confirmed', reason: 'typed', sentAt: now - 7500, confirmedAt: now - 7500 });
+  const before = await x.rv.read({ session: 'ag' });
+  assert.deepEqual(before.pend.map((p) => p.id), ['d-steer-1', 'd-steer-2'], '기록 전에는 두 스티어링 전달이 모두 pend에 있어야 한다');
+  put(x.file('ag'), [
+    { type: 'user', timestamp: new Date(now - 5000).toISOString(), message: { role: 'user', content: '첫 번째 스티어링 지시\n세부 조건 포함\n두 번째 스티어링 지시 [Image #1]' } },
+    { type: 'assistant', timestamp: new Date(now - 3000).toISOString(), message: { role: 'assistant', content: [{ type: 'text', text: '처리했습니다' }] } },
+  ]);
+  const r = await x.rv.read({ session: 'ag' });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.pend, [], '합쳐진 단일 user 행에 포함된 연속 스티어링은 pend에 남지 않아야 한다');
+  // 재시작 후(_inRec 초기화) 다시 읽어도 pend에 되살아나지 않는다
+  s._inRec = null;
+  const r2 = await new ReadView(x.b).read({ session: 'ag' });
+  assert.deepEqual(r2.pend, []);
+});
+
+test('짧은 단어가 다른 문장 일부에 우연히 겹치거나 이미 1:1 매칭된 글의 한 줄과 겹쳐도 pend에서 오탐 소거되지 않는다', async () => {
+  const x = board(), now = Date.now(), s = x.add('ag');
+  put(x.file('ag'), [{ type: 'user', timestamp: new Date(now - 60000).toISOString(), message: { role: 'user', content: '앞 글' } }]);
+  // '계속'은 아직 기록에 들어가지 않은 typed 전달
+  x.b.store.insertDelivery({ deliveryId: 'd-short', sessionId: s.sessionId, text: '계속', status: 'queued', origin: 'human', createdAt: now - 10000 });
+  x.b.store.updateDelivery('d-short', { status: 'confirmed', reason: 'typed', sentAt: now - 9500, confirmedAt: now - 9500 });
+  // 다른 문장 안에 '계속'이 부분 문자열로만 들어 있는 경우
+  put(x.file('ag'), [
+    { type: 'user', timestamp: new Date(now - 5000).toISOString(), message: { role: 'user', content: '이 작업을 계속 진행해 줘\n추가 요청도 있어' } },
+  ]);
+  const r = await x.rv.read({ session: 'ag' });
+  assert.deepEqual(r.pend.map((p) => p.id), ['d-short'], '문장 일부에 우연히 겹친 짧은 단어는 소거되지 않아야 한다');
+  // 이미 다른 전달이 1:1 매칭된 여러 줄 메시지의 한 줄이 '계속'이어도 소거되지 않는다
+  x.b.store.insertDelivery({ deliveryId: 'd-multi', sessionId: s.sessionId, text: '앞 줄\n계속', status: 'queued', origin: 'human', createdAt: now - 4000 });
+  x.b.store.updateDelivery('d-multi', { status: 'confirmed', reason: 'typed', sentAt: now - 3500, confirmedAt: now - 3500 });
+  put(x.file('ag'), [
+    { type: 'user', timestamp: new Date(now - 3000).toISOString(), message: { role: 'user', content: '앞 줄\n계속' } },
+  ]);
+  const r2 = await x.rv.read({ session: 'ag' });
+  assert.deepEqual(r2.pend.map((p) => p.id), ['d-short'], '이미 1:1 매칭된 줄의 일부로 오탐 소거되지 않아야 한다');
+});

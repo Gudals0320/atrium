@@ -30,7 +30,7 @@ import { claudeLineMessages, bashInputOf, isSyntheticUserText } from './transcri
 import { canTake } from './take-back.mjs';
 import { deriveState, wentOn } from './state.mjs';
 import { CUT } from './rewind-screen.mjs';
-import { unwrapPasted, promptMatches, promptTask, packPieces, startsAsBoardNotice, clip } from './text.mjs';
+import { toLF, unwrapPasted, promptMatches, promptTask, packPieces, startsAsBoardNotice, clip } from './text.mjs';
 import { shellWords } from './atrium-allow.mjs';
 import { isSdk } from './sdk-session.mjs';
 import { subsView } from './subagent-now.mjs';
@@ -325,6 +325,21 @@ export function splitUser(text, rows, used = new Map(), seq = null, at = null, l
 // 하네스가 고쳐 적은 같은 글인가: 그림 경로와 그림 표시([Image #1])를 뺀 나머지가 같다. 그림이 든 글만 본다
 const PIC = /\[Image[^\]\n]*\]|(?:"[^"\n]*|\S+)\.(?:png|jpe?g|webp|gif|bmp|heic)\b"?/gi;
 function alike(a, b) { const x = String(a ?? ''), y = String(b ?? ''); return x.search(PIC) >= 0 && squash(x.replace(PIC, ' ')) === squash(y.replace(PIC, ' ')); }
+// 연속 스티어링 등으로 여러 전달이 '\n'으로 합쳐져 한 user 줄에 기록된 경우: 줄 경계 단위로 정규화해 연속된 줄 묶음이 통째로 들어 있는지 확인한다(짧은 단어의 부분 일치 오탐 방지)
+const normLines = (s) => toLF(unwrapPasted(String(s ?? ''))).split('\n').map(squash).filter(Boolean);
+function mergedIn(needle, haystack) {
+  const nLines = normLines(needle), hLines = normLines(haystack);
+  if (!nLines.length || hLines.length <= nLines.length) return false;
+  const hasPic = String(needle ?? '').search(PIC) >= 0;
+  const stripPic = (s) => squash(s.replace(PIC, ' '));
+  const lineEq = (a, b) => a === b || (hasPic && a.search(PIC) >= 0 && stripPic(a) === stripPic(b));
+  for (let i = 0; i <= hLines.length - nLines.length; i++) {
+    let ok = true;
+    for (let j = 0; j < nLines.length; j++) if (!lineEq(nLines[j], hLines[i + j])) { ok = false; break; }
+    if (ok) return true;
+  }
+  return false;
+}
 
 // 이 호출 앞에서 마지막으로 시작한 REPL의 시각
 function replBefore(msgs, use) { for (let i = msgs.indexOf(use) - 1; i >= 0; i--) if (msgs[i].role === 'tool_use' && msgs[i].tool === 'REPL') return msgs[i].at || use.at; return use.at; }
@@ -415,6 +430,11 @@ export class ReadView {
       if (typed) { const p = parts.find((y) => y.at >= typed.at - 3000 && same(typed.text, y.x.text)); if (p) { if (!p.x.did) bind(typed.id, p); saw(typed.id); typed = null; } }
       // 하네스가 글을 고쳐 적은 것(그림 경로 → [Image #1]). 다른 전달과 꼭 같은 줄은 그 전달의 것이다
       for (const d of left()) { const p = parts.filter(open(d)).find((y) => y.x.who.k === 'human' && alike(d.text, y.x.text) && !all.some((z) => z !== d && same(z.text, y.x.text))); if (p) bind(d.deliveryId, p); }
+      // 연속 스티어링 등 여러 전달이 하네스에 의해 하나의 user 줄('\n' 합침)로 기록된 경우: 1:1 매칭되지 않은 합쳐진 줄에 줄 경계 단위로 포함되면 기록에 들어간 것으로 치운다
+      for (const d of left()) {
+        const dt = promptTask(d.text);
+        if (parts.filter(open(d)).some((y) => mergedIn(d.text, y.x.text) || (dt && dt !== d.text && mergedIn(dt, y.x.text)))) saw(d.deliveryId);
+      }
       rows = rows.filter((d) => !taken(d));
     }
     // 못 들어간 글과 명령은 사람의 다음 글이 들어갈 때까지만
