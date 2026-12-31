@@ -2998,7 +2998,9 @@ export default {
     now: '방금', min: '{n}분', hour: '{n}시간', day: '{n}일',
     done: '작업 완료',
     tab_home: '홈', tab_sessions: '세션', tab_talks: '내 대화',
-    count_need: '응답 필요', count_work: '작업 중', count_done: '작업 완료',
+    count_need: '응답 필요', count_work: '작업 중', count_done: '작업 완료', count_idle: '대기', count_sleep: '잠듦',
+    viewSwitch: '세션 보기 전환', viewList: '목록', viewTree: '트리',
+    treeSummary: '전체 세션 상태 요약', tree_need: '응답 필요', tree_work: '일하는 중', tree_idle: '대기', tree_sleep: '잠듦',
     todo: '할 일', later: '나중 {n}', noTodo: '할 일이 없습니다.', readAll: '모두 읽음',
     cardGone: '이미 답했거나 닫힌 카드입니다.', // P357: 종류 꼬리표는 userTasks.kind 하나로
     writeAnswer: '답 쓰기', answerPh: '답',
