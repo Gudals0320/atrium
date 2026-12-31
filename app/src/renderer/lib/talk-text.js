@@ -48,14 +48,14 @@ export function nowLine(s, st, card, t) {
 // 입력칸의 흐린 글
 export const inputHint = (s, st, canSteer, t) => t(st.k === 'off' ? 'talks.in.off' : s.state === 'sleeping' && !s.waking ? 'talks.in.sleep' : st.k === 'turn' && st.why === 'ask' ? 'talks.in.ask' : s.state === 'working' && !s.rest ? (canSteer ? 'talks.in.steer' : 'talks.in.work') : 'talks.in.say');
 
-// 하위 세션 수: 부모 → { need, work, done }
+// 하위 세션 수: 부모 → { need, work }
 export function workerCounts(sessions) {
   const out = new Map();
   for (const s of sessions) {
     const p = bossOf(s); if (!p) continue;
-    const k = s.state === 'waiting' || s.state === 'trust_wait' ? 'need' : s.state === 'working' ? 'work' : s.unseenSub || s.unseen ? 'done' : null;
+    const k = s.state === 'waiting' || s.state === 'trust_wait' ? 'need' : s.state === 'working' ? 'work' : null;
     if (!k) continue;
-    if (!out.has(p)) out.set(p, { need: 0, work: 0, done: 0 });
+    if (!out.has(p)) out.set(p, { need: 0, work: 0 });
     out.get(p)[k]++;
   }
   return out;

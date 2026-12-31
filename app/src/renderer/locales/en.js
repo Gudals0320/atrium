@@ -3054,7 +3054,7 @@ export default {
     just: 'now', min: '{n}m', hour: '{n}h', day: '{n}d',
     st1: { idle: 'Idle', bg: 'Background' }, bgTip: 'Only background work is running: {list} ({who})', bgMine: 'this session', crewN: 'Workers still working: {n}', max: 'My chats holds up to {max} sessions', switchFace: 'Switches every chat here at once', sendNow: 'Send now', sendNowTitle: 'Goes into the turn that is running now (Ctrl+Enter)', queueMore: '{n} more waiting',
     now: 'Now', told: 'Asked', toldNone: 'Nothing asked yet', ok: 'OK', okTitle: 'Clears the Done mark. Sending a message clears it too.', doneN: 'Done {n}', turnN: 'Needs you {n}', sleepSay: 'Wakes when you send a message', parent: 'The parent session is handling a question', draft: 'Unsent draft',
-    wk: 'Workers', wkTitle: 'Child sessions: needs you {need}, working {work}, done {done}', more: 'More',
+    wk: 'Workers', wkTitle: 'Child sessions: needs you {need}, working {work}', more: 'More',
     guest: { to: 'To @{name}', of: '@{b}, child of @{a}', close: 'Close', closeTitle: 'Close this pane (Esc)', gone: 'Session ended', back: 'Back to the chat with @{name}' },
     menu: { read: 'Show as reading view', term: 'Show terminal', wake: 'Wake', canvas: 'Show on canvas', ok: 'Clear the Done mark', stop: 'Stop', out: 'Remove from my chats' },
     wakeTitle: 'Wakes the sleeping session',

@@ -141,8 +141,8 @@ test('칸의 글: 상태와 시간, 지금 줄, 답의 첫 줄, 입력칸의 흐
   assert.equal(nowLine({ state: 'working' }, { k: 'work' }, null, t), 'read.thinking'); assert.equal(nowLine({ state: 'ready', lastAnswer: '- 끝' }, { k: 'done' }, null, t), '끝');
   assert.equal(inputHint({ state: 'sleeping' }, { k: 'sleep' }, true, t), 'talks.in.sleep'); assert.equal(inputHint({ state: 'working' }, { k: 'work' }, false, t), 'talks.in.work'); assert.equal(inputHint({ state: 'working' }, { k: 'turn', why: 'card' }, true, t), 'talks.in.steer');
   assert.equal(tileWord({ k: 'idle' }, t), 'talks.st1.idle'); assert.equal(tileWord({ k: 'done' }, t), 'talks.st.done'); assert.equal(tileWord({ k: 'crew' }, t), 'talks.st.crew');
-  const w = workerCounts([{ parentSessionId: 'a', state: 'working' }, { parentSessionId: 'a', state: 'waiting' }, { parentSessionId: 'a', state: 'ready', unseen: true }, { parentSessionId: 'a', state: 'ready' }, { state: 'working' }]);
-  assert.deepEqual(w.get('a'), { need: 1, work: 1, done: 1 }); assert.equal(w.size, 1);
+  const w = workerCounts([{ parentSessionId: 'a', state: 'working' }, { parentSessionId: 'a', state: 'waiting' }, { parentSessionId: 'a', state: 'trust_wait' }, { parentSessionId: 'a', state: 'ready', unseen: true }, { parentSessionId: 'a', state: 'ready', unseenSub: true }, { parentSessionId: 'a', state: 'ready' }, { parentSessionId: 'b', state: 'ready', unseenSub: true }, { parentSessionId: 'b', state: 'ready', unseen: true }, { state: 'working' }]);
+  assert.deepEqual(w.get('a'), { need: 2, work: 1 }); assert.equal(w.has('b'), false); assert.equal(w.size, 1);
 });
 
 test('백그라운드 작업 중: 뒤 셸·감시만 도는 ★ 세션. 내 차례와 카드가 먼저고, 쉬는 중과 하위 작업 중과 다른 말, 도움말은 무엇이 몇 개이고 누구의 것인지', () => {

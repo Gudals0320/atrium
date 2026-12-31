@@ -3056,7 +3056,7 @@ export default {
     just: '방금', min: '{n}분', hour: '{n}시간', day: '{n}일',
     st1: { idle: '쉬는 중', bg: '백그라운드' }, bgTip: '백그라운드 작업만 실행 중입니다: {list} ({who})', bgMine: '이 세션', crewN: '하위 {n}개가 작업하고 있습니다', max: '내 대화에는 {max}개까지 둘 수 있습니다', switchFace: '내 대화의 모든 칸을 함께 바꿉니다', sendNow: '지금 보내기', sendNowTitle: '지금 하는 일에 바로 넣습니다 (Ctrl+Enter)', queueMore: '대기 {n}개 더',
     now: '지금', told: '시킨 일', toldNone: '아직 시킨 일이 없습니다', ok: '확인', okTitle: '작업 완료 표시를 끕니다. 메시지를 보내도 꺼집니다.', doneN: '작업 완료 {n}', turnN: '내 차례 {n}', sleepSay: '메시지를 보내면 깨어납니다', parent: '부모 세션이 질문을 처리하고 있습니다', draft: '쓰던 글이 있습니다',
-    wk: '하위', wkTitle: '하위 세션: 응답 필요 {need}, 작업 중 {work}, 작업 완료 {done}', more: '더 보기',
+    wk: '하위', wkTitle: '하위 세션: 응답 필요 {need}, 작업 중 {work}', more: '더 보기',
     guest: { to: '@{name}에게', of: '@{a}의 하위 @{b}', close: '닫기', closeTitle: '이 칸을 닫습니다 (Esc)', gone: '끝난 세션', back: '@{name}의 대화로 돌아가기' },
     menu: { read: '읽기로 보기', term: '터미널로 보기', wake: '깨우기', canvas: '캔버스에서 보기', ok: '작업 완료 확인', stop: '멈추기', out: '내 대화에서 빼기' },
     wakeTitle: '절전 중인 세션을 깨웁니다',

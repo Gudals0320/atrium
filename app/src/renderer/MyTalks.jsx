@@ -415,7 +415,7 @@ function useSlider(live, strip, root, { n, per, cols, W, idKey, starKey, focusAt
 }
 
 // ---------- 위 단추 ----------
-const Workers = ({ w }) => { const t = useT(); return !w ? null : <span className="mt-tk-wk" data-role="talk-workers" title={t('talks.wkTitle', w)}>{t('talks.wk')}{['need', 'work', 'done'].map((k) => (w[k] ? <i key={k} className={k}>{w[k]}</i> : null))}</span>; };
+const Workers = ({ w }) => { const t = useT(); return !w ? null : <span className="mt-tk-wk" data-role="talk-workers" title={t('talks.wkTitle', w)}>{t('talks.wk')}{['need', 'work'].map((k) => (w[k] ? <i key={k} className={k}>{w[k]}</i> : null))}</span>; };
 const Tile = memo(function Tile({ i, s, st, group, line, word, time, on, edge, top1, draft, cut, held, host, joined, acts, tiles }) {
   const t = useT();
   const id = s.sessionId, ws = wsName(s.workspaceKey), told = s.told ? s.told.text : '', short = tileWord(st, t);
