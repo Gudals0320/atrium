@@ -385,8 +385,8 @@ function Read({ s, className = '', error = null, onTerminal, onText, float = nul
   const t = useT();
   const scale = useStore((st) => st.termScale);
   const now = nowRow(s, { items, steps: read.v.steps, turn: read.v.turn, running: read.v.now, fail: read.v.fail, error }, t);
-  const dirs = [s.cwdNow, s.git && s.git.cwd, s.cwd, s.git && s.git.root].filter(Boolean).join('|');
-  const bases = useMemo(() => [...new Set(dirs.split('|'))], [dirs]);
+  const dirs = [s.cwdNow, s.git && s.git.cwd, s.cwd, read.v.info && read.v.info.cwd, s.git && s.git.root].filter(Boolean).join('|');
+  const bases = useMemo(() => [...new Set(dirs.split('|').filter(Boolean))], [dirs]);
   return (
     <PathBases.Provider value={bases}><TextPiece.Provider value={PathText}><HrefPiece.Provider value={PathHref}>
     <div className={`rv ${className}${float ? ' floats' : ''}${stopHere && canStop(s, read.v.turn) ? ' stops' : ''}`} data-role="read-view" style={className === 'phone' ? undefined : { fontSize: `${Math.round(size * scale * 10) / 10}px` }}>

@@ -1,8 +1,9 @@
 // 원격 웹(노트북)·휴대폰 전달 문서 바로 보기(md·pdf·html·텍스트·이미지).
 // - 허용 범위: 판에 열려 있는 워크스페이스 폴더들 + 업로드 폴더(uploadDir) 안의 실제 파일만(심볼릭 링크 탈출 차단).
 // - 민감 파일(.env, 키·토큰·인증서, .git/config 등)은 확장자와 상관없이 차단한다.
-// - HTML·SVG는 Content-Security-Policy: sandbox(allow-same-origin 없음)로 격리해 판 쿠키·API 접근을 막는다.
+// - HTML은 allow-same-origin 없는 sandbox CSP로, SVG·XML은 sandbox 단독으로, 그 외 인라인 파일도 default-src 'none'; sandbox CSP로 격리해 판 쿠키·API 접근을 막는다.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 export const WEB_FILE_STAT_MAX = 64;
@@ -19,7 +20,7 @@ export const WEB_FILE_TYPES = Object.freeze({
   '.yaml':     { mime: 'text/yaml; charset=utf-8', maxBytes: 5 * MB, view: 'text', sandbox: false },
   '.yml':      { mime: 'text/yaml; charset=utf-8', maxBytes: 5 * MB, view: 'text', sandbox: false },
   '.csv':      { mime: 'text/csv; charset=utf-8', maxBytes: 5 * MB, view: 'text', sandbox: false },
-  '.xml':      { mime: 'application/xml; charset=utf-8', maxBytes: 5 * MB, view: 'text', sandbox: false },
+  '.xml':      { mime: 'application/xml; charset=utf-8', maxBytes: 5 * MB, view: 'text', sandbox: true },
   '.pdf':      { mime: 'application/pdf', maxBytes: 50 * MB, view: 'tab', sandbox: false },
   '.html':     { mime: 'text/html; charset=utf-8', maxBytes: 20 * MB, view: 'tab', sandbox: true },
   '.htm':      { mime: 'text/html; charset=utf-8', maxBytes: 20 * MB, view: 'tab', sandbox: true },
@@ -68,14 +69,26 @@ export function isBlockedFile(absPath) {
   return false;
 }
 
+const realpathNative = (p) => (typeof fs.realpathSync.native === 'function' ? fs.realpathSync.native(p) : fs.realpathSync(p));
+
+function normalizedHomeCmp() {
+  const h = os.homedir();
+  if (!h) return '';
+  try { return normCmp(realpathNative(h)); } catch { return normCmp(path.resolve(h)); }
+}
+
 export function normalizeRoots(roots) {
   const out = [];
   const seen = new Set();
+  const homeCmp = normalizedHomeCmp();
   for (const r of roots || []) {
     if (typeof r !== 'string' || !r) continue;
     let real;
-    try { real = fs.realpathSync(r); } catch { continue; }
+    try { real = realpathNative(r); } catch { continue; }
+    // 드라이브 루트(C:\, /)와 사용자 홈 폴더 자체는 허용 루트에서 제외한다
+    if (path.dirname(real) === real) continue;
     const cmp = normCmp(real);
+    if (homeCmp && cmp === homeCmp) continue;
     if (seen.has(cmp)) continue;
     seen.add(cmp);
     out.push({ real, cmp, prefix: cmp.endsWith(path.sep) ? cmp : cmp + path.sep });
@@ -99,7 +112,7 @@ export function inspectWebFile(rawPath, roots) {
   // 논리 경로가 허용 루트 밖이면 realpathSync 전에 먼저 차단해 루트 밖 파일 존재 오라클을 막는다
   if (!insideRoots(path.resolve(rawPath), normRoots)) return { ok: false, code: 'outside_workspace', status: 403 };
   let real;
-  try { real = fs.realpathSync(rawPath); } catch { return { ok: false, code: 'not_found', status: 404 }; }
+  try { real = realpathNative(rawPath); } catch { return { ok: false, code: 'not_found', status: 404 }; }
   if (isBlockedFile(real)) return { ok: false, code: 'blocked_file', status: 403 };
   const realExt = path.extname(real).toLowerCase();
   const realSpec = WEB_FILE_TYPES[realExt];
@@ -125,8 +138,12 @@ function contentDisposition(filename, download) {
   return `${download ? 'attachment' : 'inline'}; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }
 
-// 파일 HTTP 응답. HTML·SVG는 allow-same-origin 없는 sandbox CSP로 격리한다
+// 파일 HTTP 응답. 모든 인라인 파일에 Content-Security-Policy를 강제한다(HTML: sandbox allow-scripts allow-forms allow-popups, SVG·XML: sandbox, 그 외: default-src 'none'; sandbox)
 export function serveWebFile(req, res, { file, spec, size, download = false }) {
+  const isHtml = spec.mime.startsWith('text/html');
+  const csp = spec.sandbox
+    ? (isHtml ? 'sandbox allow-scripts allow-forms allow-popups' : 'sandbox')
+    : "default-src 'none'; sandbox";
   const headers = {
     'content-type': spec.mime,
     'content-length': String(size),
@@ -135,11 +152,12 @@ export function serveWebFile(req, res, { file, spec, size, download = false }) {
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
     'x-frame-options': 'SAMEORIGIN',
+    'content-security-policy': csp,
   };
-  if (spec.sandbox) headers['content-security-policy'] = 'sandbox allow-scripts allow-forms allow-popups';
   res.writeHead(200, headers);
   if (req.method === 'HEAD') { res.end(); return; }
   const stream = fs.createReadStream(file);
+  res.on('close', () => stream.destroy());
   stream.on('error', () => { if (!res.headersSent) res.writeHead(500); res.end(); });
   stream.pipe(res);
 }

@@ -21,6 +21,7 @@
 import { cellLinks, opensOnClick, fileUrlPath, shownUrl } from './lib/links.js';
 import { openLink } from './open-link.js';
 import { pathOpensOnClick, linePathHits, rangesOverlap } from './lib/paths.js'; // P393
+import { docKindOf } from './lib/doc-viewer.js';
 import { toast } from './store.js';
 import { t } from './lib/i18n.js';
 
@@ -29,21 +30,58 @@ const CLICK_SWALLOW_MS = 700;
 const PATH_TTL_MS = 5000; // P393: 경로가 있는지 본 결과를 이만큼 둔다
 const PATH_MAX_PER_LINE = 48; // P393: 한 줄에서 main에 물을 절대 경로 수 상한(P424: 빈칸·줄바꿈 후보가 늘어 24 → 48, main은 한 번에 64까지)
 
-// P393: PC 창(Electron preload)에만 경로 열기가 있다. 웹 어댑터(web.js)에는 없어 휴대폰·원격 창은 밑줄도 치지 않는다
+// P393: PC 창(Electron preload)과 원격 웹(web.js, 전달 문서만)에 경로 열기가 있다
 export const canPaths = () => typeof window !== 'undefined' && !!window.mt && typeof window.mt.pathStat === 'function' && typeof window.mt.pathOpen === 'function';
 const statCache = new Map(); // 절대 경로 → { kind: 'dir'|'file'|null, at }
+const statInFlight = new Map(); // 진행 중인 절대 경로 → Promise<void>
+let statBatch = null; // 같은 마이크로태스크 틱의 statPaths 호출을 하나로 묶는다
 let homeDir = null, homeAsk = null; // 한 번만 묻는다(묻는 동안 부른 쪽도 같은 답을 기다린다)
 const STAT_MAX = 64; // main이 한 번에 받는 수(main/path-open.mjs)
+
+async function flushStatBatch() {
+  const batch = statBatch;
+  statBatch = null;
+  if (!batch || !batch.paths.length) return;
+  const { paths, resolve } = batch;
+  try {
+    for (let i = 0; i < paths.length; i += STAT_MAX) {
+      const part = paths.slice(i, i + STAT_MAX);
+      let r = null;
+      try { r = await window.mt.pathStat(part); } catch {}
+      const at = performance.now();
+      part.forEach((p, k) => statCache.set(p, { kind: (r && r[k]) || null, at }));
+    }
+    if (statCache.size > 2000) for (const k of [...statCache.keys()].slice(0, 1000)) statCache.delete(k);
+  } finally {
+    for (const p of paths) statInFlight.delete(p);
+    resolve();
+  }
+}
+
 export async function statPaths(list) {
   const now = performance.now();
-  const need = list.filter((p) => { const c = statCache.get(p); return !c || now - c.at > PATH_TTL_MS; });
-  if (need.length) {
-    const kinds = [];
-    for (let i = 0; i < need.length; i += STAT_MAX) { const part = need.slice(i, i + STAT_MAX); let r = null; try { r = await window.mt.pathStat(part); } catch {} part.forEach((_, k) => kinds.push((r && r[k]) || null)); }
-    need.forEach((p, i) => statCache.set(p, { kind: (kinds && kinds[i]) || null, at: performance.now() }));
-    if (statCache.size > 2000) for (const k of [...statCache.keys()].slice(0, 1000)) statCache.delete(k);
+  const isWebClient = typeof window !== 'undefined' && !!(window.mt && window.mt.web);
+  const wait = new Set();
+  for (const p of list || []) {
+    if (!p) continue;
+    // 웹 모드에서는 전달 문서(docKindOf)만 서버에서 파일로 인정하므로 그 밖(.js/.css/폴더 등)은 요청하지 않는다
+    if (isWebClient && !docKindOf(p)) continue;
+    const c = statCache.get(p);
+    if (c && now - c.at <= PATH_TTL_MS) continue;
+    const fly = statInFlight.get(p);
+    if (fly) { wait.add(fly); continue; }
+    if (!statBatch) {
+      let resolve;
+      const promise = new Promise((res) => { resolve = res; });
+      statBatch = { paths: [], promise, resolve };
+      queueMicrotask(() => { flushStatBatch(); });
+    }
+    statBatch.paths.push(p);
+    statInFlight.set(p, statBatch.promise);
+    wait.add(statBatch.promise);
   }
-  return (p) => (statCache.get(p) || {}).kind || null;
+  if (wait.size) await Promise.all(wait);
+  return (p) => (isWebClient && !docKindOf(p) ? null : (statCache.get(p) || {}).kind || null);
 }
 const baseName = (p) => String(p).split(/[\\/]/).filter(Boolean).pop() || p;
 // 읽기 화면(PathText.jsx)도 쓴다: 집 폴더, 경로 하나 열기(how: 'open' | 'reveal')
