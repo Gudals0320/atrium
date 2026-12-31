@@ -7,7 +7,7 @@
 import { openFolderPicker } from './FolderPicker.jsx';
 import { hasFiles } from './lib/upload.js';
 import { webZoomOf } from './lib/scale.js'; // P49
-import { startPwa, pwaState } from './lib/pwa.js'; // P74: 홈 화면 웹 앱
+import { startPwa, pwaState, isIOS, isStandalone } from './lib/pwa.js'; // P74: 홈 화면 웹 앱
 import { boardPlan } from './crash-watch.js'; // P86: 보드 단계 3부터 화면 배율(CSS zoom)을 쓰지 않는다
 import { shellSeen } from './shell-update.js'; // P282: 판이 새 화면 코드를 내보내면 다시 불러온다
 import { docKindOf, openDocViewer, webFileUrl } from './lib/doc-viewer.js'; // 원격 웹·휴대폰 전달 문서 바로 보기
@@ -93,8 +93,9 @@ export async function uploadFiles(files, { signal } = {}) {
   return out;
 }
 
-// 원격 웹·휴대폰 파일 확인·열기(md·텍스트·이미지는 앱 안 뷰어, pdf·html은 새 탭)
+// 원격 웹·휴대폰 파일 확인·열기(md·텍스트·이미지는 앱 안 뷰어, pdf·html은 새 탭 — iOS PWA standalone은 쿠키 유지를 위해 앱 안 뷰어)
 let webHomeCache = null;
+let webHomeAsk = null;
 async function webPathStat(paths) {
   const r = await fetch('/web/file-stat', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paths: Array.isArray(paths) ? paths : [] }) });
   if (!r.ok) return [];
@@ -104,16 +105,46 @@ async function webPathStat(paths) {
 }
 async function webPathHome() {
   if (webHomeCache != null) return webHomeCache;
-  try { await webPathStat([]); } catch {}
+  if (!webHomeAsk) webHomeAsk = webPathStat([]).catch(() => []).finally(() => { webHomeAsk = null; });
+  await webHomeAsk;
   return webHomeCache;
+}
+function openWebTab(url) {
+  // HTML 표준상 window.open(..., 'noopener,noreferrer')는 새 탭이 정상 열려도 null을 반환하므로 임시 <a> 클릭으로 연다
+  try {
+    if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+      const a = document.createElement('a');
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.style.display = 'none';
+      if (document.body) {
+        document.body.appendChild(a);
+        try { a.click(); } finally { a.remove(); }
+      } else {
+        a.click();
+      }
+      return true;
+    }
+    if (typeof window !== 'undefined' && typeof window.open === 'function') {
+      window.open(url, '_blank', 'noopener,noreferrer');
+      return true;
+    }
+  } catch {}
+  return false;
 }
 function webPathOpen(req) {
   const p = req && req.path;
   const kind = docKindOf(p);
   if (!kind) return Promise.resolve({ ok: false, error: 'unsupported' });
   if (kind === 'tab') {
-    const w = window.open(webFileUrl(p), '_blank', 'noopener,noreferrer');
-    return Promise.resolve(w ? { ok: true, did: 'web' } : { ok: false, error: 'popup_blocked' });
+    // iOS 홈 화면 PWA(standalone)에서 새 탭(_blank)은 별도 Safari 쿠키 저장소를 써 401이 나므로 앱 안 뷰어로 연다
+    if (isIOS() && isStandalone()) {
+      openDocViewer(p);
+      return Promise.resolve({ ok: true, did: 'web' });
+    }
+    const ok = openWebTab(webFileUrl(p));
+    return Promise.resolve(ok ? { ok: true, did: 'web' } : { ok: false, error: 'popup_blocked' });
   }
   openDocViewer(p);
   return Promise.resolve({ ok: true, did: 'web' });

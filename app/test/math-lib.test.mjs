@@ -116,3 +116,23 @@ test('markdown 경계 조건: 코드 블록·인라인 코드·일반 달러 금
   const bh = boldHead({ t: 'p', c: [{ t: 'b', c: ['공식은 아래와 같습니다.'] }] }, true, { t: 'math', text: 'x=1', display: true });
   assert.ok(bh);
 });
+
+test('parseLatex: MAX_DEPTH 초과 중첩 입력에서도 스택 오버플로우 없이 깊이를 제한한다', () => {
+  const treeDepth = (node) => (!node || !node.children || !node.children.length ? 1 : 1 + Math.max(...node.children.map(treeDepth)));
+
+  // 깊은 중괄호·분수·제곱근 중첩에서 예외 없이 유한 깊이로 마무리된다
+  const deepBraces = '{'.repeat(200) + 'x' + '}'.repeat(200);
+  const deepFrac = '\\frac{1}{'.repeat(120) + 'x' + '}'.repeat(120);
+  const deepSqrt = '\\sqrt{'.repeat(120) + 'x' + '}'.repeat(120);
+  for (const src of [deepBraces, deepFrac, deepSqrt]) {
+    let m;
+    assert.doesNotThrow(() => { m = parseLatex(src); });
+    assert.equal(m.tag, 'math');
+    assert.ok(treeDepth(m) <= 80, `트리 깊이가 제한을 넘김: ${treeDepth(m)}`);
+    assert.ok(tags(m).includes('mtext'), '깊이 제한 이후 토큰은 mtext로 안전하게 떨어뜨린다');
+  }
+
+  // 일반 중첩 분수는 정상적으로 mfrac 3단계를 만든다
+  const normal = parseLatex('\\frac{1}{1+\\frac{1}{1+\\frac{1}{x}}}');
+  assert.equal(tags(normal).filter((t) => t === 'mfrac').length, 3);
+});

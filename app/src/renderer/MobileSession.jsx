@@ -442,7 +442,7 @@ export function InputRow({ s, text, setText, gate, from, hint, onSent, off = nul
   const d = note && note.deliveryId ? deliveries.get(note.deliveryId) : null;
   const halt = useStop(s);
   const face = sendFace({ canStop: halt.on && !off && s.kind !== 'shell', text, voice: voice.active || photos.length > 0, busy });
-  const turned = useRef({ at: 0, down: false }), turnAt = (s.turn && s.turn.startedAt) || 0;
+  const turned = useRef({ at: 0, down: false }), turnAt = s.turnAt || (s.turn && s.turn.startedAt) || 0;
   useLayoutEffect(() => { turned.current = { at: Date.now(), down: false }; }, [face, turnAt]);
   const settled = () => Date.now() - turned.current.at > STOP_GUARD_MS;
   const pressStop = (e) => { if (e.detail ? turned.current.down : settled()) halt.go(); };
