@@ -94,9 +94,11 @@ test('사용량 한 줄 꼴: 구독마다 보이는 창만, 값마다 색, 테�
   assert.equal(translate('ko', shortKey('5h')), '5h'); assert.equal(translate('ko', shortKey('week')), '1W'); assert.equal(translate('ko', shortKey('month')), '1M');
   assert.equal(translate('en', shortKey('week')), '1W'); assert.equal(shortKey('odd'), null);
   assert.ok(translate('ko', 'usage.agyWhat').includes('Gemini')); assert.ok(translate('en', 'usage.agyWhat').includes('Gemini'));
-  // 알약은 한 줄 꼴로 그린다(로고 + 짧은 이름 + 값). 휴대폰(compact)은 지금 모양 그대로
+  // 알약은 한 줄 꼴로 그린다(로고 + 보이는 창 % 수치만 차례로, 5h/1W 라벨·가운데점 없음, 풍선·aria-label은 창 이름 유지)
   const src = read('Usage.jsx');
-  assert.ok(src.includes('pillLine(v, now)') && src.includes('mt-usage-logo') && src.includes('shortName(t, w.kind)'));
+  assert.ok(src.includes('pillLine(v, now)') && src.includes('mt-usage-logo'));
+  assert.ok(!src.includes('mt-usage-k') && !src.includes('mt-usage-dotsep') && !src.includes('shortName'), '알약에 5h/1W 라벨과 가운데점이 없다');
+  assert.ok(src.includes('`${w.pct}%`') && src.includes('title={title}') && src.includes('aria-label={title}'), '수치에 %를 붙이고 title·aria-label에 창 이름을 남긴다');
   assert.ok(src.includes('shownWindows(k, e, { all: true })'), '펼침도 같은 규칙(P314: 모델별 주간은 펼침에만)');
 });
 

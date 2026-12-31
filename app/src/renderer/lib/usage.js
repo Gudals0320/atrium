@@ -122,7 +122,7 @@ export function alertText(a, now = Date.now()) {
   return { title, window: a.window, reset: a.resetsAt && a.resetsAt > now ? spanOf(a.resetsAt - now) : null };
 }
 
-// P214: 위 막대 알약 한 줄 꼴. 구독마다 로고 하나 + 그 구독에 보이는 창만(예 [로고] 5h 42 · 주 88), 값마다 색, 알약 테두리는 가장 높은 값의 색
+// P214: 위 막대 알약 한 줄 꼴. 구독마다 로고 하나 + 그 구독에 보이는 창만(5시간·주간 순, 예 [로고] 6% 3%), 값마다 색, 알약 테두리는 가장 높은 값의 색
 // → { parts: [{ provider, name, wins: [{ id, kind, pct, level }] }], level }
 export function pillLine(view, now = Date.now()) {
   const p = (view && view.providers) || {};
@@ -154,10 +154,17 @@ export function loadRep(store) { try { return validRep(store && store.getItem(RE
 export function saveRep(store, k) { if (!store || !PROVIDERS.includes(k)) return false; try { store.setItem(REP_KEY, k); return true; } catch { return false; } }
 // 대표부터 시작하는 차례(claude → codex → agy → claude …)
 export const repOrder = (rep) => { const i = PROVIDERS.indexOf(validRep(rep)); return [...PROVIDERS.slice(i), ...PROVIDERS.slice(0, i)]; };
-// 알약에 보일 구독 하나 → pillOf의 part({ provider, name, pct, level, window }) + picked(고른 대표 그대로인가) | null
+// 알약에 보일 구독 하나 → pillOf의 part({ provider, name, pct, level, window }) + picked(고른 대표 그대로인가) + wins(보이는 창 차례) | null
 export function repPart(view, rep = REP_DEFAULT, now = Date.now()) {
   const parts = pillOf(view, now).parts;
-  for (const k of repOrder(rep)) { const x = parts.find((p) => p.provider === k); if (x) return { ...x, picked: k === validRep(rep) }; }
+  const lines = pillLine(view, now).parts;
+  for (const k of repOrder(rep)) {
+    const x = parts.find((p) => p.provider === k);
+    if (x) {
+      const ln = lines.find((p) => p.provider === k);
+      return { ...x, picked: k === validRep(rep), wins: ln ? ln.wins : [] };
+    }
+  }
   return null;
 }
 

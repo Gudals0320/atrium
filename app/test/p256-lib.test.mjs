@@ -52,13 +52,26 @@ test('P256 사용량 대표: 기본 Claude, 자료가 없으면 다음 구독(�
   assert.deepEqual(repOrder('codex'), ['codex', 'agy', 'claude']);
   assert.deepEqual(repOrder('agy'), ['agy', 'claude', 'codex']);
   assert.deepEqual(repOrder('nope'), ['claude', 'codex', 'agy']);
-  // 기본은 Claude(가장 높은 값인 Codex 92가 아니라)
+  // 기본은 Claude(가장 높은 값인 Codex 92가 아니라), wins는 5h·주간 차례대로
   const d = repPart(view, undefined, NOW);
   assert.equal(d.provider, 'claude'); assert.equal(d.pct, 41); assert.equal(d.level, 'ok'); assert.equal(d.picked, true);
+  assert.deepEqual(d.wins.map((w) => [w.kind, w.pct]), [['5h', 30], ['week', 41]]);
   assert.equal(pillOf(view, NOW).level, 'high', '점·테두리 색은 전처럼 모든 구독 가운데 가장 높은 값');
   assert.equal(repPart(view, 'codex', NOW).provider, 'codex');
   assert.equal(repPart(view, 'codex', NOW).pct, 92);
+  assert.deepEqual(repPart(view, 'codex', NOW).wins.map((w) => [w.kind, w.pct]), [['5h', 92]]);
   assert.equal(repPart(view, 'agy', NOW).pct, 12, 'AGY는 Gemini 창');
+  // 5h가 없는 요금제(Ultra state: none)는 있는 창만, 리셋 지난 창은 unknown(null), 1시간 넘은 값은 stale
+  const ultra = { providers: { claude: { provider: 'claude', at: NOW, windows: [{ id: '5h', state: 'none', usedPct: null }, W('week', 70)] } } };
+  assert.deepEqual(repPart(ultra, 'claude', NOW).wins.map((w) => [w.kind, w.pct]), [['week', 70]]);
+  const mixed = { providers: { agy: { provider: 'agy', at: NOW - 2 * 3600000, windows: [
+    { id: 'gemini-weekly', usedPct: 3, resetsAt: NOW - 1 },
+    { id: 'gemini-5h', usedPct: 6, resetsAt: NOW + 3600000, at: NOW - 2 * 3600000 },
+    { id: '3p-5h', usedPct: 99, resetsAt: NOW + 3600000 },
+  ] } } };
+  const mr = repPart(mixed, 'agy', NOW);
+  assert.equal(mr.pct, 6);
+  assert.deepEqual(mr.wins.map((w) => [w.kind, w.pct, !!w.unknown, !!w.stale]), [['5h', 6, false, true], ['week', null, true, true]]);
   // 자료 없음 → 다음
   const noClaude = { providers: { ...view.providers, claude: null } };
   assert.equal(repPart(noClaude, 'claude', NOW).provider, 'codex'); assert.equal(repPart(noClaude, 'claude', NOW).picked, false);
@@ -86,6 +99,15 @@ test('P256 펼침에서 고르기: compact일 때만 구독 칸을 누를 수 �
   assert.match(u, /pick=\{compact \? pickRep : null\}/);
   assert.match(u, /const pickRep = \(k\) => \{ setRep\(k\); saveRep\(lsOf\(\), k\); \}/);
   assert.match(u, /repPart\(v, rep, now\)/);
+  assert.match(u, /renderWins\(compactPart\.provider, compactPart\.wins\)/, '모바일 compact 알약도 대표 구독의 보이는 창을 모두 차례로 그린다');
+  assert.match(u, /for \(const k of repOrder\(rep\)\)[\s\S]*?line\.parts\.find[\s\S]*?picked: k === validRep\(rep\)/, '모두 리셋 지난 창뿐이어도 대표 차례로 폴백한다');
+  const mcss = src('mobile.css');
+  assert.match(mcss, /@media \(max-width: 370px\)[\s\S]*?\.mt-mp-head \.mt-cp\.usage/, '320~370px 좁은 폭 대응 스타일');
+  assert.ok(mcss.includes('.mt-mp .mt-usage-v.stale'), '모바일 알약 낡은 값 흐림 스타일');
+  assert.match(mcss, /\.mt-mp \.mt-usage-credit-v \{[^}]*text-overflow: ellipsis/, '모바일 크레딧 표기 넘침 방지');
+  const scs = src('styles.css');
+  assert.ok(!scs.includes('.mt-usage-part .mono.lv-ok'), 'PC styles.css에서 .mt-usage-part .mono.lv-*가 .mt-usage-v.stale를 덮지 않는다');
+  assert.ok(scs.includes('.mt-usage-part .mt-usage-v.stale'), 'PC 알약 낡은 값 흐림 스타일');
   for (const lang of ['ko', 'en']) for (const k of ['phoneHead.empty', 'phoneHead.rep', 'phoneHead.repHint']) assert.notEqual(translate(lang, k), k, `${lang} ${k}`);
   assert.match(translate('ko', 'phoneHead.empty'), /\+/);
 });
