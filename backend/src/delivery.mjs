@@ -697,6 +697,7 @@ export class DeliveryQueue extends EventEmitter {
       // P143: --now의 전달은 쓰다 만 글(other)을 비키고 넣는다. 비키지 못하면(keep) _aside가 'draft'로 대기열에 돌려 둔다
       // P271: 일하는 Codex는 비키지 않는다(비우는 키 Ctrl+C가 빈 칸에 닿으면 지금 턴을 멈춘다). 쓰다 만 글이 있으면 기다린다
       const aside = box === 'other' && d.typeAside && !!this.drafts && ASIDE_NOW_KINDS.has(v2.kind || 'claude'); // P427: OmO도
+      const clearNoise = box === 'empty' && !!(look && look.noise) && !!this.drafts; // 일하는 중 입력 칸에 DECRPM·마우스 찌꺼기만 남아 있으면 전송 직전 비운다
       if ((box !== 'empty' && !aside) || !canTypeNow(v2) || (v2.lastUserInputAt && Date.now() - v2.lastUserInputAt < this.cfg.inputQuietMs)) {
         const why = box === 'other' || box === 'ours' ? 'draft' : 'working'; // 입력 칸에 글이 있다 / 못 읽었거나 상태가 바뀌었다
         // P289: 못 넣은 까닭을 남긴다(이벤트·판 로그·창). 같은 까닭이면 한 번만
@@ -705,11 +706,11 @@ export class DeliveryQueue extends EventEmitter {
         if (d.reason !== why) this._set(d, 'queued', why);
         return;
       }
-      await this._deliver(d, true, aside);
+      await this._deliver(d, true, aside || clearNoise, clearNoise && !aside);
     } finally { d.checking = false; }
   }
 
-  async _deliver(d, typed = false, aside = !typed) {
+  async _deliver(d, typed = false, aside = !typed, debrisOnly = false) {
     // P295: 처음 보낼 때 판의 손이 앞에 붙일 글(붙잡아 둔 사용자 몫 답, decisions.mjs attachFront). 다시 보내기·되돌아온 시도에는 붙이지 않는다
     if (this.attachFront && !d.frontDone && !sendsBare(d)) {
       d.frontDone = true;
@@ -734,7 +735,7 @@ export class DeliveryQueue extends EventEmitter {
     let went = false;
     try {
       if (!typed && this.dialogOpen && (await this._dialogHold(d))) return; // P442: 고르기·설정 창이 떠 있다(대기열로 돌아갔다)
-      if (this.drafts && aside && !(await this._aside(d))) return; // P128: 쓰다 만 글을 비키지 못했거나 그새 사람이 쳤다(대기열로 돌아갔다)
+      if (this.drafts && aside && !(await this._aside(d, debrisOnly))) return; // P128: 쓰다 만 글을 비키지 못했거나 그새 사람이 쳤다(대기열로 돌아갔다)
       if (!d.slashKnown) this._markSlash(d); // P442. P445: "!" 셸 명령도. AGY는 일하는 중 슬래시 명령도 _slashTick으로 확인한다
       d.pasteAt = Date.now(); // P445: 이 시도를 넣기 시작한 때. 기록의 <bash-input> 줄은 send가 끝나기 전에 쓰일 수 있다(실측 약 80ms 앞)
       await this.send(d.sessionId, wireOf(d)); went = true;
@@ -1134,15 +1135,20 @@ export class DeliveryQueue extends EventEmitter {
   }
 
   // P128: 보내기 직전에 입력 칸의 쓰다 만 글을 비킨다. → true(보낸다) | false(보내지 않고 대기열로 돌아갔다)
-  async _aside(d) {
+  async _aside(d, debrisOnly = false) {
     const started = Date.now();
     let a;
-    try { a = await this.drafts.aside(d.sessionId, d); } catch (e) { a = { state: 'clear', why: `error ${e.code || e.message}` }; }
+    try { a = await this.drafts.aside(d.sessionId, debrisOnly ? { debrisOnly: true } : d); } catch (e) { a = { state: 'clear', why: `error ${e.code || e.message}` }; }
     if (!a || a.state === 'clear') {
       d.draftLookAt = 0; d.draftWhy = null;
       // P135: 비키지 않고 보낸 까닭도 남긴다(입력 칸을 못 읽어 그대로 보냈는지 나중에 볼 수 있게). 손대지 않는 종류와 빈 칸으로 읽은 흔한 경우는 남기지 않는다
       //   (전달 기록에 draft 이벤트가 없으면 입력 칸을 빈 칸으로 읽고 보낸 것이다)
       if (a && a.why && a.why !== 'kind' && a.why !== 'empty') this.emit('draft', { deliveryId: d.deliveryId, sessionId: d.sessionId, phase: 'clear', why: a.why, ...(a.error ? { error: a.error } : {}) });
+      if (a && (a.why === 'debris_cleared' || a.why === 'debris_clear_failed')) {
+        const v = this.view(d.sessionId, d) || {};
+        if (v.lastUserInputAt && v.lastUserInputAt >= started) { this._backToQueue(d, 'user_typing'); return false; }
+        if (d.status !== 'sending') return false;
+      }
       return true;
     }
     if (a.state === 'moved') {

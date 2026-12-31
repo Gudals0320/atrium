@@ -22,9 +22,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { claudeInputBox, codexInputBox, opencodeInputBox, piInputBox, omoInputBox, agyInputBox, hermesInputBox, mouseNoise, claudeSuggestion } from './screen.mjs'; // P309: hermesInputBox(Hermes TUI·OMH Native)
+import { claudeInputBox, codexInputBox, opencodeInputBox, piInputBox, omoInputBox, agyInputBox, hermesInputBox, stripInputNoise, claudeSuggestion } from './screen.mjs'; // P309: hermesInputBox(Hermes TUI·OMH Native)
 
-const MOUSE_NOISE_G = /\[<\d{1,3};\d{1,4};\d{1,4}[Mm]/g;
 const bare = (s) => String(s || '').replace(/\s+/g, '');
 // 화면에서 읽은 입력 칸 글끼리, 또는 다시 만든 글과 화면 글을 견준다(화면 폭에서 꺾인 줄과 여러 줄은 빈칸 없이 견준다)
 export const sameDraft = (a, b) => bare(a) === bare(b);
@@ -76,12 +75,18 @@ export function draftEdit(prev, data, opts = {}) {
 }
 
 const READERS = { claude: claudeInputBox, codex: codexInputBox, opencode: opencodeInputBox, pi: piInputBox, omo: omoInputBox, agy: agyInputBox, hermes: hermesInputBox }; // P329: omo는 읽기만(입력 칸 앞 "❯", 비키기는 하지 않는다: draftKinds 밖) // P309: hermes(없으면 Claude Code 읽개가 OMH 안내 글 "Ask Hermes anything"을 쓰다 만 글로 읽어 잠재우기를 거절했다) // P192: agy는 읽기만(비키기는 하지 않는다: draftKinds 밖)
-// 화면에서 읽은 입력 칸. → { found, text(마우스 보고 글을 뗀 것), rows(입력 칸 줄 수), folded?, clipped? }
+// 화면에서 읽은 입력 칸. → { found, text(마우스·DECRPM 찌꺼기를 뗀 것), rows(입력 칸 줄 수), debris?(찌꺼기만 남아 있음), rawText?, folded?, clipped? }
 export function readDraftBox(screen, kind) {
   const b = (READERS[kind] || claudeInputBox)(screen);
-  const noise = mouseNoise(b.text);
-  const text = noise ? b.text.replace(MOUSE_NOISE_G, '').trim() : b.text;
-  return { found: b.found, text, rows: b.rows || (b.found ? 1 : 0), ...(b.folded ? { folded: true } : {}), ...(b.clipped ? { clipped: true } : {}) };
+  const { text, debris } = stripInputNoise(b.text);
+  return {
+    found: b.found,
+    text,
+    rows: b.rows || (b.found ? 1 : 0),
+    ...(!text && debris ? { debris: true, rawText: b.text } : {}),
+    ...(b.folded ? { folded: true } : {}),
+    ...(b.clipped ? { clipped: true } : {}),
+  };
 }
 
 // 접힌 붙여넣기·그림 표시(Claude Code·Codex [Pasted text #N …]·[Pasted Content N chars]·[Image #N], opencode [Pasted ~N lines]·[SVG: …], pi [paste #N …])
@@ -165,7 +170,7 @@ export function clearKeyChanged(kind, { env = process.env, home = os.homedir() }
   return false;
 }
 
-const CTRL_S = '\x13';
+const CTRL_S = '\x13', CTRL_U = '\x15';
 const END = '\x1b[F', BS = '\x7f';
 
 // P139: 판이 되돌릴 글. 다시 만든 글(draftEdit)이 화면 글과 같으면 그것(정확함), 아니면 화면에서 읽은 글(꺾인 줄은 빈칸으로 이어진다).
@@ -204,19 +209,57 @@ export function draftMover(io, { pollMs = 250, polls = 8, pastePolls = 16, sleep
   const lastClear = new Map(); // 세션 → 판이 마지막으로 비우기 키를 누른 때(pi)
   const until = async (sid, kind, want, n = polls) => { let b = null; for (let i = 0; i < n; i++) { await sleep(pollMs); b = await look(sid, kind); if (want(b)) return { ok: true, box: b }; } return { ok: false, box: b }; };
   const emptied = (b) => b.found && !b.text;
+  const cleanEmpty = (b) => b.found && !b.text && !b.debris;
   // 끝으로 가서 글자 수만큼 지운다(빈 칸의 Backspace는 아무 일도 하지 않는다). 꺾인 줄을 이은 빈칸만큼 더 누르므로 넉넉하다
   const erase = async (sid, kind, box) => {
     const n = [...box.text].length + (box.rows || 1) + 4;
     await io.type(sid, END + BS.repeat(n));
     return until(sid, kind, emptied);
   };
+  // 입력 칸에 터미널 응답(DECRPM)·마우스 보고 찌꺼기만 남아 있을 때 전송 직전에 비운다(사람 글은 건드리지 않는다)
+  const clearDebris = async (sid, kind, box, t0) => {
+    const typed = () => !!(io.typedSince && io.typedSince(sid, t0));
+    if (kind === 'agy') {
+      // AGY 1.6.7: Ctrl+C는 턴을 중단하거나 창을 닫으므로 쓰지 않는다. End→Ctrl+U로 줄을 비운다
+      await io.type(sid, END + CTRL_U);
+      const r = await until(sid, kind, cleanEmpty);
+      if (r.ok || (r.box && r.box.text) || typed()) return r;
+      const n = [...(box.rawText || '')].length + (box.rows || 1) + 4;
+      await io.type(sid, END + BS.repeat(n));
+      return until(sid, kind, cleanEmpty);
+    }
+    if (kind === 'omo') {
+      const c = CLEARS.omo;
+      if (!io.clearKey || io.clearKey('omo')) {
+        if (c.gapMs) { const wait = (lastClear.get(sid) || 0) + c.gapMs - Date.now(); if (wait > 0) await sleep(wait); }
+        const again = await look(sid, kind);
+        if (again.found && !again.text && again.debris && !typed()) {
+          await io.type(sid, c.key);
+          lastClear.set(sid, Date.now());
+          return until(sid, kind, cleanEmpty);
+        }
+        return { ok: !!(again.found && !again.text && !again.debris), box: again };
+      }
+      return { ok: false, box };
+    }
+    const n = [...(box.rawText || '')].length + (box.rows || 1) + 4;
+    await io.type(sid, END + BS.repeat(n));
+    return until(sid, kind, cleanEmpty);
+  };
+  const debrisResult = (r) => {
+    if (r.ok) return { state: 'clear', why: 'debris_cleared' };
+    if (r.box && r.box.found && r.box.text) return { state: 'keep', why: 'box_changed', text: r.box.text };
+    return { state: 'clear', why: 'debris_clear_failed' };
+  };
   return {
-    // → { state: 'clear', why }(그대로 보낸다. why: kind·empty·empty_twice·suggestion·no_box·no_box_draft·read_error·read_error_draft)
+    // → { state: 'clear', why }(그대로 보낸다. why: kind·empty·empty_twice·suggestion·debris_cleared·debris_clear_failed·no_box·no_box_draft·read_error·read_error_draft)
     //   | { state: 'moved', held }(비켰다. 제출 뒤 back으로 되돌린다) | { state: 'keep', why, text? }(입력 칸을 비우지 못했다: 기다린다)
     // stashOnly: 치워 두기로만 비킨다(지우지 않는다). 고쳐 다시 보내기가 쓴다
-    async aside(sid, { stashOnly = false } = {}) {
+    // debrisOnly: 찌꺼기만 있을 때만 비우고, 진짜 사람 글이 생겼으면 손대지 않고 돌려보낸다(일하는 중 스티어링)
+    async aside(sid, { stashOnly = false, debrisOnly = false } = {}) {
       const kind = io.kindOf(sid);
-      if (!draftKinds.includes(kind)) return { state: 'clear', why: 'kind' };
+      const isDraftKind = draftKinds.includes(kind);
+      if (!isDraftKind && kind !== 'agy') return { state: 'clear', why: 'kind' };
       const t0 = Date.now();
       // P135: 판이 받은 사람 입력으로 보아 보내지 않은 글이 있을 수 있는가(io.pending). P139: 그래도 입력 칸을 못 읽으면 기다리지 않고 보낸다(까닭은 판 기록에)
       const pending = !!(io.pending && io.pending(sid));
@@ -224,6 +267,9 @@ export function draftMover(io, { pollMs = 250, polls = 8, pastePolls = 16, sleep
       try { box = await look(sid, kind); } catch (e) { return { state: 'clear', why: pending ? 'read_error_draft' : 'read_error', error: e.code || e.message }; }
       if (!box.found) return { state: 'clear', why: pending ? 'no_box_draft' : 'no_box' };
       if (!box.text) {
+        if (box.debris && !stashOnly) return debrisResult(await clearDebris(sid, kind, box, t0));
+        if (debrisOnly) return { state: 'clear', why: 'empty' };
+        if (!isDraftKind) return { state: 'clear', why: 'kind' };
         // P135: 보내지 않은 글이 있을 수 있는데(pending, 다시 만든 글 draftEdit) 빈 칸으로 읽혔다. 다시 그리는 중인 칸일 수 있어 한 번 더 본다
         const e = io.edit ? io.edit(sid) : null;
         if (!pending && !(e && e.exact && e.text)) return { state: 'clear', why: box.suggestion ? 'suggestion' : 'empty' };
@@ -231,9 +277,14 @@ export function draftMover(io, { pollMs = 250, polls = 8, pastePolls = 16, sleep
         let again;
         try { again = await look(sid, kind); } catch (err) { return { state: 'clear', why: 'read_error_draft', error: err.code || err.message }; }
         if (!again.found) return { state: 'clear', why: 'no_box_draft' };
-        if (!again.text) return { state: 'clear', why: again.suggestion ? 'suggestion' : 'empty_twice' };
+        if (!again.text) {
+          if (again.debris && !stashOnly) return debrisResult(await clearDebris(sid, kind, again, t0));
+          return { state: 'clear', why: again.suggestion ? 'suggestion' : 'empty_twice' };
+        }
         box = again;
       }
+      if (debrisOnly) return { state: 'keep', why: 'box_changed', text: box.text };
+      if (!isDraftKind) return { state: 'clear', why: 'kind' }; // P192: agy에 사람이 진짜 쓴 글이 있으면 지우지 않고 기존 동작을 유지한다
       const edit = io.edit ? io.edit(sid) : null;
       const want = restoreText(box, edit);
       if (CLEARS[kind] && CLEARS[kind].exactOnly && !want.exact) return { state: 'keep', why: 'inexact', text: box.text }; // P427: 정확히 모르는 글은 건드리지 않는다

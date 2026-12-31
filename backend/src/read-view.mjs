@@ -274,6 +274,14 @@ export function stepsOf(msgs) {
 // ---------- 누가 보낸 글인가(순수 함수) ----------
 const squash = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 const same = (a, b) => promptMatches(a, b) || squash(a) === squash(b);
+// 전송 직전 레이스로 기록된 user 메시지 앞머리에 잘린 DECRPM 찌꺼기(26;2$y, 7;1$y 등)가 붙은 경우를 떼어 매칭한다
+const LEAD_DECRPM = /^\s*(?:\[?\??\d{1,4};\d+\$y\s*)+/;
+const stripLeadDecrpm = (s) => String(s ?? '').replace(LEAD_DECRPM, '');
+const sameClean = (deliveryText, recText) => {
+  if (same(deliveryText, recText)) return true;
+  const clean = stripLeadDecrpm(recText);
+  return clean !== recText && same(deliveryText, clean);
+};
 // seq: 그 글의 자리(줄:몇째 글). 글 하나 + 그 앞 전달들(새것부터) → { k, from?, via? }. used: 전달 → 맞춘 줄(seq). 짧은 글("계속")은 사람이 똑같이 칠 수 있어 넣은 지 얼마 안 됐고 다른 줄에 쓰이지 않은 전달만 맞춘다
 const SHORT = 40, NEAR_MS = 30 * 60000;
 const whenIn = (d) => d.sentAt || (d.status === 'queued' ? null : d.updatedAt || d.createdAt); // 터미널에 넣은 때
@@ -291,7 +299,7 @@ const whenStart = (d) => {
 const ofOrigin = (d) => (d.origin === 'human' ? { k: 'human' } : d.origin === 'entry' ? { k: 'entry', via: d.via || null } : d.origin === 'agent' ? { k: 'session', from: d.fromSession || null } : { k: 'board' });
 // lone(넣은 때): 짧은 같은 글이 그 전달에 더 가까운 줄에는 없다
 function whoOf(text, rows, used, seq, at, lone = null) {
-  const fits = rows.filter((x) => same(x.text, text)), own = fits.find((x) => used.get(x.deliveryId) === seq), free = (x) => !used.has(x.deliveryId);
+  const fits = rows.filter((x) => sameClean(x.text, text)), own = fits.find((x) => used.get(x.deliveryId) === seq), free = (x) => !used.has(x.deliveryId);
   const near = (x) => x.status !== 'queued' && (at == null || (at - Math.max(x.sentAt || 0, x.confirmedAt || 0, x.createdAt || 0) < NEAR_MS && (whenStart(x) || 0) <= at + 5000 && !(lone && !lone(whenIn(x)))));
   // 같은 글을 두 번 보냈으면 그 줄과 가장 가까운 때 넣은 전달이 임자다(아직 줄에 서 있는 것은 맨 뒤)
   const gap = (x) => { const lo = whenStart(x), hi = whenIn(x); if (lo == null || hi == null || at == null) return Infinity; return at < lo ? lo - at : at > hi ? at - hi : 0; };
@@ -315,8 +323,8 @@ function whoOf(text, rows, used, seq, at, lone = null) {
 }
 // 사용자 줄 하나 → [{ who, text, did? }](묶음이면 글마다). did: 맞춘 전달
 export function splitUser(text, rows, used = new Map(), seq = null, at = null, lone = null) {
-  const whole = rows.some((x) => same(x.text, text));
-  const pieces = whole ? null : packPieces(text);
+  const whole = rows.some((x) => sameClean(x.text, text));
+  const pieces = whole ? null : packPieces(text) || packPieces(stripLeadDecrpm(text));
   return (pieces || [text]).map((x, i) => {
     const { did = null, ...who } = whoOf(x, rows, used, `${seq}:${i}`, at, pieces ? null : lone);
     return { who, ...(did ? { did } : {}), text: clip(who.k === 'session' ? promptTask(x) || x : x, TEXT_MAX) };
@@ -326,6 +334,11 @@ export function splitUser(text, rows, used = new Map(), seq = null, at = null, l
 // 하네스가 고쳐 적은 같은 글인가: 그림 경로와 그림 표시([Image #1])를 뺀 나머지가 같다. 그림이 든 글만 본다
 const PIC = /\[Image[^\]\n]*\]|(?:"[^"\n]*|\S+)\.(?:png|jpe?g|webp|gif|bmp|heic)\b"?/gi;
 function alike(a, b) { const x = String(a ?? ''), y = String(b ?? ''); return x.search(PIC) >= 0 && squash(x.replace(PIC, ' ')) === squash(y.replace(PIC, ' ')); }
+function alikeClean(deliveryText, recText) {
+  if (alike(deliveryText, recText)) return true;
+  const clean = stripLeadDecrpm(recText);
+  return clean !== recText && alike(deliveryText, clean);
+}
 // 연속 스티어링 등으로 여러 전달이 '\n'으로 합쳐져 한 user 줄에 기록된 경우: 줄 경계 단위로 정규화해 연속된 줄 묶음이 통째로 들어 있는지 확인한다(짧은 단어의 부분 일치 오탐 방지)
 const normLines = (s) => toLF(unwrapPasted(String(s ?? ''))).split('\n').map(squash).filter(Boolean);
 function mergedIn(needle, haystack) {
@@ -333,7 +346,12 @@ function mergedIn(needle, haystack) {
   if (!nLines.length || hLines.length <= nLines.length) return false;
   const hasPic = String(needle ?? '').search(PIC) >= 0;
   const stripPic = (s) => squash(s.replace(PIC, ' '));
-  const lineEq = (a, b) => a === b || (hasPic && a.search(PIC) >= 0 && stripPic(a) === stripPic(b));
+  const eq = (a, b) => a === b || (hasPic && a.search(PIC) >= 0 && stripPic(a) === stripPic(b));
+  const lineEq = (a, b) => {
+    if (eq(a, b)) return true;
+    const bc = stripLeadDecrpm(b);
+    return bc !== b && eq(a, bc);
+  };
   for (let i = 0; i <= hLines.length - nLines.length; i++) {
     let ok = true;
     for (let j = 0; j < nLines.length; j++) if (!lineEq(nLines[j], hLines[i + j])) { ok = false; break; }
@@ -392,7 +410,7 @@ export class ReadView {
       const lone = (w) => m.at - w < 60000 || (!!e.msgs.length && (e.complete || (e.msgs[0].at || Infinity) <= w) && !e.msgs.some((x) => x !== m && x.role === 'user' && x.at >= w - 5000 && x.at < m.at && same(x.text, m.text)));
       const rows = this.sentBefore(s, m); m._parts = splitUser(m.text, rows, e.used, m.seq, m.at, m.at ? lone : null);
       // 전달로 확인하지 못한 사람 글인데 다른 세션·판이 같은 글을 보낸 적이 있다: 누가 보냈는지 모르니 고치게 하지 않는다
-      m._doubt = m._parts.length === 1 && m._parts[0].who.k === 'human' && !m._parts[0].did && rows.some((d) => d.origin !== 'human' && same(d.text, m.text));
+      m._doubt = m._parts.length === 1 && m._parts[0].who.k === 'human' && !m._parts[0].did && rows.some((d) => d.origin !== 'human' && sameClean(d.text, m.text));
     }
     return m._parts;
   }
@@ -421,16 +439,20 @@ export class ReadView {
       for (const m of e.msgs) if (m.role === 'user' && m.at && m.at >= from) (this.partsOf(s, e, m) || []).forEach((x, i) => parts.push({ x, at: m.at, key: `${m.seq}:${i}` }));
       const bind = (id, p) => { p.x.did = id; e.used.set(id, p.key); saw(id); };
       // 되돌려 버려진 갈래에 적힌 글도 이미 들어갔던 글이다(판을 다시 켜면 s._inRec이 비어 있다)
-      for (const d of went) if ((e.lost || []).some((m) => m.at && m.at >= (whenStart(d) ?? 0) - 3000 && (same(d.text, m.text) || (packPieces(m.text) || []).some((x) => same(d.text, x))))) saw(d.deliveryId);
+      for (const d of went) if ((e.lost || []).some((m) => m.at && m.at >= (whenStart(d) ?? 0) - 3000 && (sameClean(d.text, m.text) || (packPieces(m.text) || []).some((x) => sameClean(d.text, x))))) saw(d.deliveryId);
       const left = () => went.filter((d) => !taken(d)).reverse(), open = (d) => (p) => !p.x.did && p.at >= (whenStart(d) ?? 0) - 3000;
       for (const d of left()) {
         const bang = /^\s*!/.test(d.text) ? squash(d.text.replace(/^\s*!/, '')) : null;
-        const p = parts.filter(open(d)).find((y) => (bang != null ? /^! /.test(y.x.text) && squash(y.x.text.slice(2)) === bang : same(d.text, y.x.text)));
+        const p = parts.filter(open(d)).find((y) => {
+          const rt = y.x.text, rc = stripLeadDecrpm(rt);
+          if (bang != null) return (/^! /.test(rt) && squash(rt.slice(2)) === bang) || (rc !== rt && /^! /.test(rc) && squash(rc.slice(2)) === bang);
+          return sameClean(d.text, rt);
+        });
         if (p) bind(d.deliveryId, p);
       }
-      if (typed) { const p = parts.find((y) => y.at >= typed.at - 3000 && same(typed.text, y.x.text)); if (p) { if (!p.x.did) bind(typed.id, p); saw(typed.id); typed = null; } }
+      if (typed) { const p = parts.find((y) => y.at >= typed.at - 3000 && sameClean(typed.text, y.x.text)); if (p) { if (!p.x.did) bind(typed.id, p); saw(typed.id); typed = null; } }
       // 하네스가 글을 고쳐 적은 것(그림 경로 → [Image #1]). 다른 전달과 꼭 같은 줄은 그 전달의 것이다
-      for (const d of left()) { const p = parts.filter(open(d)).find((y) => y.x.who.k === 'human' && alike(d.text, y.x.text) && !all.some((z) => z !== d && same(z.text, y.x.text))); if (p) bind(d.deliveryId, p); }
+      for (const d of left()) { const p = parts.filter(open(d)).find((y) => y.x.who.k === 'human' && alikeClean(d.text, y.x.text) && !all.some((z) => z !== d && sameClean(z.text, y.x.text))); if (p) bind(d.deliveryId, p); }
       // 연속 스티어링 등 여러 전달이 하네스에 의해 하나의 user 줄('\n' 합침)로 기록된 경우: 1:1 매칭되지 않은 합쳐진 줄에 줄 경계 단위로 포함되면 기록에 들어간 것으로 치운다
       for (const d of left()) {
         const dt = promptTask(d.text);
@@ -453,7 +475,7 @@ export class ReadView {
     const rt = s.rt || {}, at = rt.lastPromptAt, text = rt.lastPrompt;
     if (!at || typeof text !== 'string' || !text.trim() || now - at > (stateOf(s) === 'working' ? PEND_IN_MS : IN_MS)) return null;
     if (CMD.test(text) || packPieces(text) || promptTask(text) === null || isSyntheticUserText(text)) return null;
-    if (rows.some((d) => d.status !== 'queued' && (same(d.text, text) || alike(d.text, text)) && Math.abs(at - (d.confirmedAt || whenIn(d))) < 2 * IN_MS)) return null;
+    if (rows.some((d) => d.status !== 'queued' && (sameClean(d.text, text) || alikeClean(d.text, text)) && Math.abs(at - (d.confirmedAt || whenIn(d))) < 2 * IN_MS)) return null;
     return { id: 'p' + at, text: unwrapPasted(text), at };
   }
 

@@ -507,9 +507,8 @@ export function promptOnScreen(screenText, prompt, kind = 'claude', { steer = fa
   const extra = kind === 'agy' && seen ? { steerSeen } : {};
   if (!box.found) return { box: 'unknown', seen, ...extra };
   if (!box.text) return { box: 'empty', seen, ...extra };
-  // P126: 입력 칸 앞뒤의 마우스 보고 글(ESC가 떨어져 글로 들어간 `[<65;101;61M`)은 사람의 글이 아니다. 떼고 견준다(noise에 남긴다)
-  const noise = (box.text.match(MOUSE_NOISE_G) || []).join('');
-  const text = noise ? box.text.replace(MOUSE_NOISE_G, '').trim() : box.text;
+  // P126: 입력 칸 앞뒤의 마우스 보고·잘린 DECRPM 응답 찌꺼기는 사람의 글이 아니다. 떼고 견준다(noise에 남긴다)
+  const { text, noise } = stripInputNoise(box.text);
   if (!text) return { box: 'empty', seen, ...extra, ...(noise ? { noise } : {}) };
   const pasted = /^\[Past(ed text #\d+|ed Content)/.test(text) && (/\n/.test(String(prompt)) || want.length > 200);
   const bare = (s) => s.replace(/\s+/g, ''); // 화면 폭에서 꺾인 줄을 이을 때 낱말 가운데 빈칸이 생긴다
@@ -536,6 +535,22 @@ export const codexPasteWanted = (text) => String(text || '').length > 0;
 // P126: ESC가 떨어져 글로 남은 SGR 마우스 보고(휠 64·65, 누르기·움직임). 숫자 셋과 M·m으로 끝나는 꼴이라 사람의 글과 헷갈리지 않는다
 const MOUSE_NOISE_G = /\[<\d{1,3};\d{1,4};\d{1,4}[Mm]/g;
 export const mouseNoise = (s) => (String(s || '').match(MOUSE_NOISE_G) || []).join('');
+// 잘린 DECRPM 터미널 응답 찌꺼기(ESC[?가 떨어져 입력 칸에 남은 26;2$y, 7;1$y, 2026;2$y, ?2026;2$y, [?2026;2$y 등). 일반 문장과 오탐되지 않게 1~4자리;1자리$y 꼴만 본다
+const TERM_REPLY_NOISE_G = /(?<!\d)\[?\??\d{1,4};\d\$y/g;
+export const termReplyNoise = (s) => (String(s || '').match(TERM_REPLY_NOISE_G) || []).join('');
+// 입력 칸 글에서 마우스 보고·잘린 DECRPM 응답 찌꺼기를 떼어 내고 남은 글과 찌꺼기 여부를 돌려준다
+export function stripInputNoise(s) {
+  const raw = String(s || '');
+  const noise = mouseNoise(raw) + termReplyNoise(raw);
+  if (!noise) return { text: raw.trim(), noise: '', debris: false };
+  // DECRPM을 먼저 떼야 앞 숫자와 마우스 보고 뒤 숫자가 붙어 오인되지 않는다
+  const text = raw.replace(TERM_REPLY_NOISE_G, '').replace(MOUSE_NOISE_G, '').trim();
+  return { text, noise, debris: true };
+}
+export const isInputNoiseOnly = (s) => {
+  const r = stripInputNoise(s);
+  return r.debris && !r.text;
+};
 
 // P131: 터미널 칸 너비(한글·한자·전각·그림 글자는 두 칸, 결합 문자는 0칸). 화면 글자 줄을 칸 단위로 자를 때 쓴다
 export function cellWidth(ch) {
