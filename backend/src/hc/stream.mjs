@@ -47,16 +47,28 @@ export class HcController extends EventEmitter {
 
   async _attach(resumed) {
     if (this.exited != null) return;
+    clearTimeout(this._retryTimer); this._retryTimer = null;
+    clearTimeout(this._repaintTimer); this._repaintTimer = null;
     const gen = (this._gen = (this._gen || 0) + 1);
     const conn = this.connect(this.pipe);
     try {
       await conn.open();
-      if (this.exited != null || gen !== this._gen) { conn.close(); return; }
+      if (this.exited != null || gen !== this._gen) { try { conn.close(); } catch {} return; }
+      // 이미 붙은 연결이 있으면 먼저 비우고 닫아 낡은 close 처리기가 _retry를 걸지 않게 한다
+      if (this.conn && this.conn !== conn) {
+        const old = this.conn; this.conn = null; this.ch = null;
+        try { old.close(); } catch {}
+      }
       this.conn = conn;
       conn.on('close', () => { if (this.conn === conn) { this.conn = null; this.ch = null; this._retry('connection closed'); } });
       this.firstPending = true;
-      const r = await conn.call('terminal.attach', { terminal: this.terminal, cols: this.want.cols, rows: this.want.rows, resumed: !!resumed }, 15000);
-      if (this.exited != null || gen !== this._gen) { conn.close(); return; }
+      const attachCols = this.want.cols, attachRows = this.want.rows;
+      const r = await conn.call('terminal.attach', { terminal: this.terminal, cols: attachCols, rows: attachRows, resumed: !!resumed }, 15000);
+      if (this.exited != null || gen !== this._gen) {
+        if (this.conn === conn) { this.conn = null; this.ch = null; }
+        try { conn.close(); } catch {}
+        return;
+      }
       this.ch = r.channel;
       this.autoInput = !!r.automatic_input;
       this.stats.attaches++;
@@ -64,11 +76,18 @@ export class HcController extends EventEmitter {
       if (t.cols && t.rows) this.size = { cols: t.cols, rows: t.rows };
       this.retryStart = null; this.retryN = 0;
       conn.claim(this.ch, (f) => this._frame(conn, f));
+      // attach 진행 중에 바뀐 크기가 있으면 즉시 FRAME.RESIZE로 맞춘다
+      if (this.conn === conn && this.ch != null && (this.want.cols !== attachCols || this.want.rows !== attachRows)) {
+        conn.write(this.ch, FRAME.RESIZE, sizePayload(this.want.cols, this.want.rows));
+        this.size = { cols: this.want.cols, rows: this.want.rows };
+        this._repaintSoon();
+      }
       for (const [s, auto] of this.queue.splice(0)) this._write(s, auto);
       this.emit('attached', { channel: this.ch, cols: this.size.cols, rows: this.size.rows });
     } catch (e) {
-      try { conn.close(); } catch {}
       if (this.conn === conn) { this.conn = null; this.ch = null; }
+      try { conn.close(); } catch {}
+      if (this.exited != null || gen !== this._gen) return;
       if (e.code === 'agent_not_found' || e.kind === 'not_found') return this._end('not_found');
       this._retry(`attach failed: ${e.code}: ${e.detail || e.message}`);
     }
@@ -96,6 +115,7 @@ export class HcController extends EventEmitter {
       if (this.coalesceMs <= 0 || this.pendBytes >= COALESCE_MAX || (idle && !this.pendTimer)) return this._flush();
       if (!this.pendTimer) { this.pendTimer = this.clock.setTimeout(() => this._flush(), this.coalesceMs); if (this.pendTimer && this.pendTimer.unref) this.pendTimer.unref(); }
     } else if (f.kind === FRAME.CLOSE) {
+      clearTimeout(this._repaintTimer); this._repaintTimer = null;
       this._flush();
       let why = null; try { why = f.payload.length ? JSON.parse(f.payload.toString('utf8')) : null; } catch {}
       const reason = (why && why.reason) || 'closed';
@@ -166,6 +186,7 @@ export class HcController extends EventEmitter {
     if (this.exited != null) return false;
     clearTimeout(this._moveTimer); this._moveTimer = null;
     clearTimeout(this._retryTimer); this._retryTimer = null; // 옛 터미널로 걸어 둔 다시 붙기는 버린다(새 자리에 한 번만 붙는다)
+    clearTimeout(this._repaintTimer); this._repaintTimer = null;
     this._flush();
     const old = this.conn; this.conn = null; this.ch = null; if (old) old.close();
     this.terminal = terminal; this.paneId = terminal; this.retryStart = null; this.retryN = 0;
@@ -173,7 +194,14 @@ export class HcController extends EventEmitter {
     this.emit('moved', terminal);
     return true;
   }
-  repaint() { if (this.exited != null) return; this._flush(); const old = this.conn; this.conn = null; this.ch = null; if (old) old.close(); this._attach(true); }
+  repaint() {
+    if (this.exited != null) return;
+    clearTimeout(this._retryTimer); this._retryTimer = null;
+    clearTimeout(this._repaintTimer); this._repaintTimer = null;
+    this._flush();
+    const old = this.conn; this.conn = null; this.ch = null; if (old) old.close();
+    this._attach(true);
+  }
   focus(on) { if (this.conn && this.ch != null) this.conn.write(this.ch, FRAME.FOCUS, Buffer.from([on ? 1 : 0])); }
   // 어댑터가 넘기는 터미널 이벤트(size, restarted, finished)
   onTerminalEvent(e) {
@@ -182,14 +210,16 @@ export class HcController extends EventEmitter {
       const external = e.cols !== this.want.cols || e.rows !== this.want.rows;
       this.size = { cols: e.cols, rows: e.rows };
       this.emit('size', { cols: e.cols, rows: e.rows, external });
-    } else if (e.type === 'pane_restarted') { this.retryStart = null; this.retryN = 0; if (!this.conn) this._attach(true); }
+    } else if (e.type === 'pane_restarted') { clearTimeout(this._retryTimer); this._retryTimer = null; this.retryStart = null; this.retryN = 0; if (!this.conn) this._attach(true); }
     else if (e.type === 'terminal_finished' || e.type === 'pane_closed') { if (!this.conn && !this._moveTimer) this._end(e.reason || 'finished'); }
   }
   _end(reason) {
     if (this.exited != null) return;
     this._flush(); // 모아 둔 바이트를 먼저
     this.exited = reason;
-    clearTimeout(this._retryTimer); clearTimeout(this._moveTimer); clearTimeout(this._repaintTimer); this._moveTimer = null;
+    clearTimeout(this._retryTimer); this._retryTimer = null;
+    clearTimeout(this._moveTimer); this._moveTimer = null;
+    clearTimeout(this._repaintTimer); this._repaintTimer = null;
     if (this.conn) { try { if (this.ch != null) this.conn.write(this.ch, FRAME.CLOSE); } catch {} this.conn.close(); }
     this.conn = null; this.ch = null;
     setImmediate(() => this.emit('exit', reason));

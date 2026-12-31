@@ -24,8 +24,8 @@ const INSTR = { file: 'C:/d/plugin/harness-system-prompt.md', text: HARNESS_PROM
 test('P192 어댑터: agy는 --model, 안내문 폴더(--add-dir <데이터>/harness/agy, 그 안 AGENTS.md), 추가 인자. 이어 가기는 --conversation <ID>(모르면 새로)', () => {
   const a = ADAPTERS.agy.build({ sessionId: SID, model: 'gemini-3.8-flash-low', launcherArgs: ['--effort', 'low'], instructions: INSTR, filesDir: 'C:\\d\\harness' });
   const AGY_SET = JSON.stringify(AGY_BOARD_SETTINGS);
-  assert.deepEqual(a.args, ['--model', 'gemini-3.8-flash', '--add-dir', 'C:/d/harness/agy', '--effort', 'low', '--settings', AGY_SET]); // P203: 판 설정. P330: --effort가 있으면 단계 없는 이름
-  assert.deepEqual(a.files, [{ file: 'C:/d/harness/agy/AGENTS.md', text: `${HARNESS_PROMPT}\n` }]);
+  assert.deepEqual(a.args, ['--model', 'gemini-3.8-flash', '--add-dir', `C:/d/harness/agy/s-${SID}`, '--effort', 'low', '--settings', AGY_SET]); // P203: 판 설정. P330: --effort가 있으면 단계 없는 이름
+  assert.deepEqual(a.files, [{ file: `C:/d/harness/agy/s-${SID}/AGENTS.md`, text: `${HARNESS_PROMPT}\n` }]);
   assert.equal(a.harnessSessionId, null); assert.equal(a.resumed, false);
   const r = ADAPTERS.agy.build({ sessionId: SID, resume: true, harnessSessionId: CONV, model: 'm', instructions: INSTR, filesDir: 'C:/d/harness' });
   assert.deepEqual(r.args.slice(0, 2), ['--conversation', CONV]);
@@ -44,7 +44,7 @@ test('P192 어댑터: agy는 --model, 안내문 폴더(--add-dir <데이터>/har
 test('P192 harnessLaunch: agy는 판 env·PATH의 bin·실행 명령(래퍼) 그대로, 연결은 받지 않는다', () => {
   const r = harnessLaunch({ kind: 'agy', startWords: ['mywrap', 'agy'], sessionId: SID, model: 'gemini-3.8-flash-medium', launcherArgs: ['--dangerously-skip-permissions'], instructions: INSTR, boardEnv: { ATRIUM_SESSION_ID: SID }, binDir: 'C:/d/bin', filesDir: 'C:/d/harness' });
   assert.deepEqual(r.command, ['mywrap', 'agy']);
-  assert.deepEqual(r.args, ['--model', 'gemini-3.8-flash-medium', '--add-dir', 'C:/d/harness/agy', '--dangerously-skip-permissions', '--settings', JSON.stringify(AGY_BOARD_SETTINGS)]); // P203
+  assert.deepEqual(r.args, ['--model', 'gemini-3.8-flash-medium', '--add-dir', `C:/d/harness/agy/s-${SID}`, '--dangerously-skip-permissions', '--settings', JSON.stringify(AGY_BOARD_SETTINGS)]); // P203
   assert.deepEqual(r.env, { ATRIUM_SESSION_ID: SID, ...(process.env.FORCE_HYPERLINK != null ? {} : { FORCE_HYPERLINK: '0' }) }); // k13: 판이 띄우는 AGY는 OSC 8 링크를 끈다
   assert.deepEqual(r.pathFirst, ['C:/d/bin']);
   assert.equal(r.files.length, 1);

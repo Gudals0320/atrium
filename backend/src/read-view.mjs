@@ -538,6 +538,7 @@ export class ReadView {
       const after = this.dress(s, e, e.msgs.filter((x) => x.role === 'user' && x.seq > seq && !isSyntheticUserText(x.text) && !/^\s*<task-notification>/.test(x.text))), of = (k) => after.filter((x) => x.who && x.who.k === k).length;
       return { seq, uuid: agyUid(m), text: m.text, last: after.length ? after[after.length - 1].seq : seq, n: after.length, sessions: of('session'), boards: of('board') };
     }
+    if (!e.br) return null;
     const m = e.msgs.find((x) => x.seq === seq && x.role === 'user'), n = e.br.nodes.find((x) => x.s === seq);
     if (!m || e.msgs.filter((x) => x.seq === seq).length !== 1 || e.br.has(seq) || !e.br.settled() || !this.humanOnly(m, n, () => this.dress(s, e, [m]))) return null;
     const after = this.dress(s, e, e.msgs.filter((x) => x.role === 'user' && x.seq > seq && !isSyntheticUserText(x.text) && !/^\s*<task-notification>/.test(x.text))), of = (k) => after.filter((x) => x.who && x.who.k === k).length;
@@ -553,8 +554,8 @@ export class ReadView {
     }
     const stop = e.end - SPAN_MAX; this.reader.until(e, (msgs) => e.from <= stop || msgs.some((x) => x.role === 'user'));
     if (seq != null) { const far = e.end - SPAN_MAX * 8; this.reader.until(e, () => e.from <= far || e.from <= seq); }
-    const last = e.br.nodes.findLast((n) => n.pr && !e.br.has(n.s)), lm = last && e.msgs.find((x) => x.seq === last.s && x.role === 'user');
-    return { kind: 'claude', older: seq != null ? this.older(s, e, seq) : null, tip: last ? { seq: last.s, text: lm && plainText(lm.text) ? lm.text : null } : null, rec: path.basename(r.src.f, '.jsonl'), file: r.src.f, mine: this.mine(s, e), br: e.br, back: (sq, near) => this.back(e, sq, near) };
+    const last = e.br ? e.br.nodes.findLast((n) => n.pr && !e.br.has(n.s)) : null, lm = last && e.msgs.find((x) => x.seq === last.s && x.role === 'user');
+    return { kind: 'claude', older: seq != null ? this.older(s, e, seq) : null, tip: last ? { seq: last.s, text: lm && plainText(lm.text) ? lm.text : null } : null, rec: path.basename(r.src.f, '.jsonl'), file: r.src.f, mine: this.mine(s, e), br: e.br || null, back: (sq, near) => this.back(e, sq, near) };
   }
   backAgy(e, seq) {
     const plain = (x) => x.role === 'user' && plainText(x.text);
@@ -583,6 +584,7 @@ export class ReadView {
   back(e, seq, near) {
     const plain = (x) => x.role === 'user' && plainText(x.text);
     const stop = e.end - SPAN_MAX * 8, some = e.end - SPAN_MAX; this.reader.until(e, (msgs) => e.from <= stop || (e.from <= some && msgs.some((x) => x.seq < seq && plain(x) && !near(x.text)))); // 같은 글이 되풀이되는 대화에서 짝을 하나로 정하려면 앞이 더 있어야 한다
+    if (!e.br) return { texts: [], end: e.complete ? 'start' : 'open', at: -1 };
     const texts = [], of = new Map(e.msgs.filter((x) => x.role === 'user').map((x) => [x.seq, x])); let at = -1;
     for (const n of [...e.br.nodes].reverse()) {
       if (e.br.has(n.s) || !(n.pr || n.cut)) continue;

@@ -24,41 +24,59 @@ export class Tunnel extends EventEmitter {
     this.target = target; this.socket = socket; this.endpoint = endpoint; this.ssh = ssh; this.spawnImpl = spawnImpl; this.backoff = backoff; this.log = log;
     this.state = 'idle'; // idle | connecting | up | down | stopped
     this.child = null; this.tries = 0; this.timer = null; this.lastError = null; this.upAt = null; this.downAt = null;
+    this._gen = 0; this._opening = false; // stop·중복 start와 엇갈린 비동기 열기를 걸러내는 세대·진행 표시
   }
   get pid() { return this.child ? this.child.pid : null; }
   view() { return { state: this.state, port: this.endpoint.port || null, pid: this.pid, tries: this.tries, error: this.lastError, upAt: this.upAt, downAt: this.downAt }; }
   _set(state, extra = {}) { if (this.state === state && !extra.force) return; this.state = state; if (state === 'up') { this.upAt = Date.now(); this.tries = 0; this.lastError = null; } if (state === 'down') this.downAt = Date.now(); this.emit('state', this.view()); }
-  async start() { if (this.state === 'stopped') this.state = 'idle'; if (this.child || this.timer) return; await this._open(); }
+  async start() { if (this.state === 'stopped') this.state = 'idle'; if (this.child || this.timer || this._opening) return; await this._open(); }
   async _open() {
     this.timer = null;
     if (this.state === 'stopped') return;
-    this._set('connecting');
-    const port = await freePort().catch(() => 0);
-    if (!port) return this._again('no free port');
-    this.endpoint.port = port;
-    const err = [];
+    const gen = ++this._gen;
+    this._opening = true;
     let child;
-    try { child = this.spawnImpl(this.ssh, tunnelArgs(this.target, port, this.socket), { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] }); }
-    catch (e) { return this._again(e.message); }
-    this.child = child;
-    if (child.pid) sshProcs.set(child.pid, { child, what: `tunnel ${this.target}` });
-    child.stderr && child.stderr.on('data', (d) => { err.push(d); if (err.length > 50) err.shift(); });
-    child.on('error', (e) => err.push(Buffer.from(String(e.message))));
-    child.on('exit', (code) => {
-      if (child.pid) sshProcs.delete(child.pid);
-      if (this.child !== child) return;
-      this.child = null;
-      const text = Buffer.concat(err).toString('utf8').trim();
-      this.log(`tunnel ${this.target} ended (code ${code}) ${text.slice(-200)}`);
-      if (this.state === 'stopped') return;
-      this._again(sshFailureOf(text, code));
-    });
+    let port;
+    try {
+      this._set('connecting');
+      port = await freePort().catch(() => 0);
+      if (this.state === 'stopped' || gen !== this._gen) return;
+      if (!port) return this._again('no free port');
+      this.endpoint.port = port;
+      const err = [];
+      try { child = this.spawnImpl(this.ssh, tunnelArgs(this.target, port, this.socket), { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] }); }
+      catch (e) { return this._again(e.message); }
+      this.child = child;
+      if (child.pid) sshProcs.set(child.pid, { child, what: `tunnel ${this.target}` });
+      child.stderr && child.stderr.on('data', (d) => { err.push(d); if (err.length > 50) err.shift(); });
+      child.on('error', (e) => err.push(Buffer.from(String(e.message))));
+      child.on('exit', (code) => {
+        if (child.pid) sshProcs.delete(child.pid);
+        if (this.child !== child) return;
+        this.child = null;
+        const text = Buffer.concat(err).toString('utf8').trim();
+        this.log(`tunnel ${this.target} ended (code ${code}) ${text.slice(-200)}`);
+        if (this.state === 'stopped' || gen !== this._gen) return;
+        this._again(sshFailureOf(text, code));
+      });
+    } finally {
+      if (gen === this._gen) this._opening = false;
+    }
     // 포트가 받을 때까지(최대 15초)
     const t0 = Date.now();
-    while (this.child === child && Date.now() - t0 < 15000) { if (await portOpen(port)) { this._set('up'); this.log(`tunnel ${this.target} up on 127.0.0.1:${port} (pid ${child.pid})`); return; } await new Promise((r) => setTimeout(r, 200)); }
-    if (this.child === child) { try { child.kill(); } catch {} }
+    while (this.child === child && this.state !== 'stopped' && gen === this._gen && Date.now() - t0 < 15000) {
+      if (await portOpen(port)) {
+        if (this.child !== child || this.state === 'stopped' || gen !== this._gen) return;
+        this._set('up');
+        this.log(`tunnel ${this.target} up on 127.0.0.1:${port} (pid ${child.pid})`);
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    if (this.child === child && gen === this._gen) { try { child.kill(); } catch {} }
   }
   _again(why) {
+    if (this.state === 'stopped') return;
     this.lastError = why || null;
     this._set('down', { force: true });
     if (this.state === 'stopped' || this.timer) return;
@@ -68,9 +86,11 @@ export class Tunnel extends EventEmitter {
     if (this.timer.unref) this.timer.unref();
   }
   // 지금 끊고 곧 다시 잇는다(시험·사람이 고른 다시 잇기)
-  kick() { if (this.child) { try { this.child.kill(); } catch {} } else if (this.timer) { clearTimeout(this.timer); this.timer = null; this._open(); } }
+  kick() { if (this.child) { try { this.child.kill(); } catch {} } else if (this.timer) { clearTimeout(this.timer); this.timer = null; this._open().catch((e) => this._again(e.message)); } }
   stop() {
     this.state = 'stopped';
+    this._gen++;
+    this._opening = false;
     clearTimeout(this.timer); this.timer = null;
     const c = this.child; this.child = null;
     if (c) { try { c.kill(); } catch {} if (c.pid) sshProcs.delete(c.pid); }

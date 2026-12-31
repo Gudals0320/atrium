@@ -40,8 +40,10 @@ export class RemoteMachines extends EventEmitter {
     this.cli = cli; this.makeBackTunnel = makeBackTunnel; this.nodePin = nodePin;
     this.shares = shares; this.hosts = hosts; // P454
     this.live = new Map(); // 이름 → { state, error, info, hcVersion, tunnel, adapter, busy, cli, front, back }
+    this._gen = new Map(); // 기계 이름 → 세대 번호(지우기·스위치 끄기 뒤 묵은 connect를 걸러낸다)
     this._watch = null;
   }
+  _bump(name) { const n = (this._gen.get(name) || 0) + 1; this._gen.set(name, n); return n; }
   list() { return normMachines(this.store.getMeta(META) || []); }
   _save(list) { this.store.setMeta(META, normMachines(list)); }
   get(name) { return this.list().find((m) => m.name === name) || null; }
@@ -144,6 +146,7 @@ export class RemoteMachines extends EventEmitter {
       const x = this.live.get(name);
       if (x && x.info) stopped = await stopRemoteHc({ target: this.get(name).target, home: x.info.home, session: this.session, run: this.run });
     }
+    this._bump(name);
     this._detach(name);
     this._save(this.list().filter((m) => m.name !== name));
     { const all = { ...(this.store.getMeta(REPOS_META) || {}) }; if (all[name]) { delete all[name]; this.store.setMeta(REPOS_META, all); } } // P450
@@ -166,50 +169,59 @@ export class RemoteMachines extends EventEmitter {
     if (live > 0 && !confirm) throw Object.assign(new Error('machineBusy'), { code: 'conflict', key: 'machineBusy', live });
     const x = this.live.get(name);
     if (!x || !x.info) throw Object.assign(new Error('machineOffline'), { code: 'unreachable', key: 'machineOffline' });
+    this._bump(name);
     this._detach(name);
     this._set(name, { state: 'upgrading', error: null });
     await stopRemoteHc({ target: m.target, home: x.info.home, session: this.session, run: this.run });
     await this._install(m, x.info, { force: true });
     return this.connect(name);
   }
-  async _install(m, info, { force = false } = {}) {
+  async _install(m, info, { force = false, alive = () => this.on_ && !!this.get(m.name) } = {}) {
     const pin = remoteHcPin(info.arch);
     if (!pin) throw Object.assign(new Error('archUnsupported'), { code: 'bad_request', key: 'archUnsupported' });
     if (!force && info.hcVersion) return info.hcVersion;
+    if (!alive()) return null;
     this._set(m.name, { state: 'installing' });
     const tarball = await fetchLinuxHc({ dataDir: this.dataDir, pin, fetchImpl: this.fetchImpl, log: this.log });
+    if (!alive()) return null;
     await installRemoteHc({ target: m.target, home: info.home, session: this.session, tarball, pin, run: this.run });
     return pin.version;
   }
   // 하나 잇기: 시험 → (없으면) hc 올리기 → 코어 띄우기(떠 있으면 그대로) → 통로 → 어댑터
   async connect(name) {
     const m = this.get(name);
-    if (!m) return null;
+    if (!m || !this.on_) return null;
     const cur = this.live.get(name);
     if (cur && cur.busy) return cur.busy;
+    const gen = this._gen.get(name) || 0;
+    const alive = () => this.on_ && !!this.get(name) && (this._gen.get(name) || 0) === gen;
     const job = (async () => {
       this._set(name, { state: 'connecting', error: null, hint: null });
       const t = await this._probe(m.target);
+      if (!alive()) return null;
       if (!t.info || t.failure) { this._set(name, { state: 'error', error: t.failure || 'failed', detail: t.detail || null, info: t.info || null, hint: t.hint || null }); return null; } // P453: hint
       const info = t.info;
       this._set(name, { info });
       try {
-        const version = await this._install(m, info);
+        const version = await this._install(m, info, { alive });
+        if (!alive()) return null;
         this._set(name, { hcVersion: version });
         if (version !== HC_PIN.version) this.log(`machine ${name}: remote hc ${version} differs from pinned ${HC_PIN.version}; keeping it (upgrade from Settings)`);
         const st = await startRemoteHc({ target: m.target, home: info.home, session: this.session, run: this.run });
-        if (this.cli && this.on_) await this._ensureCli(m, info).catch((e) => { this._set(name, { cli: { state: 'error', error: e.key || e.code || 'failed', detail: String(e.message).slice(0, 300) } }); this.log(`machine ${name}: remote atrium not ready: ${e.message}`); }); // P449: 실패해도 hc 연결은 그대로
+        if (!alive()) return null;
+        if (this.cli && alive()) await this._ensureCli(m, info, alive).catch((e) => { if (!alive()) return; this._set(name, { cli: { state: 'error', error: e.key || e.code || 'failed', detail: String(e.message).slice(0, 300) } }); this.log(`machine ${name}: remote atrium not ready: ${e.message}`); }); // P449: 실패해도 hc 연결은 그대로
+        if (!alive()) return null;
         this._attach(m, info, st.socket);
-        if (!this.on_) return null;
+        if (!alive()) return null;
         this._set(name, { state: 'connected', error: null });
         return this.view().find((v) => v.name === name);
-      } catch (e) { this._set(name, { state: 'error', error: e.key || e.code || 'failed', detail: String(e.message).slice(0, 300) }); return null; }
-    })().finally(() => { const x = this.live.get(name); if (x) x.busy = null; });
+      } catch (e) { if (!alive()) return null; this._set(name, { state: 'error', error: e.key || e.code || 'failed', detail: String(e.message).slice(0, 300) }); return null; }
+    })().finally(() => { const x = this.live.get(name); if (x && x.busy === job) x.busy = null; });
     this._set(name, { busy: job });
     return job;
   }
   _attach(m, info, socket) {
-    if (!this.on_) return; // 잇는 사이에 스위치를 껐다
+    if (!this.on_ || !this.get(m.name)) return; // 잇는 사이에 스위치를 껐거나 기계를 뗐다
     const x = this.live.get(m.name) || {};
     if (x.tunnel && x.adapter && x.tunnel.socket === socket) { x.tunnel.start(); this._openBack(m).catch((e) => this.log(`machine ${m.name}: front failed: ${e.message}`)); return; }
     this._detach(m.name);
@@ -259,7 +271,13 @@ export class RemoteMachines extends EventEmitter {
   // 스위치: 켜면 등록된 기계를 다시 잇고(원격에서 돌던 세션을 다시 받는다), 끄면 통로와 판이 띄운 ssh만 닫는다(원격 hc·agy는 끄지 않는다. 그 노드는 끊김으로 보인다)
   setEnabled(on) {
     if (on && !this.on_) { this.start(); this.emit('change', this.view()); }
-    else if (!on && this.on_) { this.stop(); for (const n of [...this.live.keys()]) { this._detach(n); this.live.delete(n); } this.on_ = false; this.emit('change', this.view()); }
+    else if (!on && this.on_) {
+      this.on_ = false;
+      for (const n of new Set([...this.live.keys(), ...this._gen.keys(), ...this.list().map((m) => m.name)])) this._bump(n);
+      this.stop();
+      for (const n of [...this.live.keys()]) { this._detach(n); this.live.delete(n); }
+      this.emit('change', this.view());
+    }
     return this.on_;
   }
   // 판이 꺼질 때: 통로와 판이 띄운 ssh만 끈다(원격 hc와 그 안의 agy는 산다)
@@ -291,35 +309,43 @@ export class RemoteMachines extends EventEmitter {
     return np;
   }
   // 원격에 node(고정 버전)·atrium 코드·안내문·포트 파일을 둔다. 같으면 다시 올리지 않는다
-  async _ensureCli(m, info) {
+  async _ensureCli(m, info, alive = () => this.on_ && !!this.get(m.name)) {
     const pin = remoteNodePin(info.arch) ? this.nodePin : null;
     if (!pin) throw Object.assign(new Error('archUnsupported'), { code: 'bad_request', key: 'archUnsupported' });
     const base = { target: m.target, home: info.home, session: this.session, run: this.run };
+    if (!alive()) return null;
     this._set(m.name, { cli: { state: 'installing', node: null, port: null, error: null } });
     const st = await remoteCliState(base);
+    if (!alive()) return null;
     if (st.node !== pin.version) {
       const tarball = await fetchLinuxHc({ dataDir: this.dataDir, pin, fetchImpl: this.fetchImpl, log: this.log });
+      if (!alive()) return null;
       await installRemoteNode({ ...base, tarball, pin });
+      if (!alive()) return null;
     }
     const files = cliFiles({ bundle: this.cli.bundle(), guides: this.cli.guides(m.name) });
     const stamp = filesStamp(files);
-    if (st.stamp !== stamp) await writeRemoteFiles({ ...base, files, stamp });
+    if (st.stamp !== stamp) {
+      await writeRemoteFiles({ ...base, files, stamp });
+      if (!alive()) return null;
+    }
     const port = this._remotePort(m.name);
     await writeRemotePort({ ...base, port });
+    if (!alive()) return null;
     this._set(m.name, { cli: { state: 'ready', node: pin.version, stamp, port, error: null } });
     return port;
   }
   // 앞문(이 PC 리스너)과 원격 → 이 PC 통로(-R)를 연다. 원격 atrium이 준비됐고 스위치가 켜져 있을 때만
   async _openBack(m) {
     const x = this.live.get(m.name);
-    if (!this.cli || !this.on_ || !x || !x.cli || x.cli.state !== 'ready') return;
+    if (!this.cli || !this.on_ || !this.get(m.name) || !x || !x.cli || x.cli.state !== 'ready') return;
     if (x.front && x.back) { x.back.start(); return; }
     if (x.back) x.back.stop();
     if (x.front) x.front.close();
     const front = this.cli.makeFront(m.name);
     const port = await front.listen();
     const now = this.live.get(m.name);
-    if (!this.on_ || !now || !now.tunnel) { front.close(); return; } // 여는 사이에 스위치를 껐거나 기계를 뗐다
+    if (!this.on_ || !this.get(m.name) || !now || !now.tunnel || !now.cli || now.cli.state !== 'ready') { front.close(); return; } // 여는 사이에 스위치를 껐거나 기계를 뗐다
     const back = this.makeBackTunnel({ target: m.target, remotePort: now.cli.port, localPort: port, pickPort: (old) => this._newRemotePort(m.name, old), log: (s) => this.log(s) });
     back.on('state', () => this.emit('change', this.view()));
     this._set(m.name, { front, back });

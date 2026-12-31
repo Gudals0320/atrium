@@ -40,9 +40,17 @@ const HERMES_STATUS_LINE = /^\s*─\s+(.*?)\s+│/;
 const HERMES_WORKING = /…\s*·\s*(?:\d+h\s*)?(?:\d+m\s*)?\d+s$/;
 const HERMES_BLOCKED = [/⚠\s*approval required/i, /Allow once[\s\S]*Deny|Deny[\s\S]*Allow once/, /↑\/↓ select[\s\S]*Esc\/Ctrl\+C cancel/, /\bY\/N quick\b/];
 const hermesLines = (text) => String(text || '').split('\n').map((l) => l.replace(/\s+$/, ''));
-// 맨 아래 상태 줄의 자리(없으면 -1). 아래쪽 40줄 안에서만 찾는다
+// 화면 아래쪽 빈 뷰포트 줄을 건너뛴 마지막 비어 있지 않은 줄 번호(없으면 -1)
+function lastNonEmpty(lines) {
+  let end = lines.length - 1;
+  while (end >= 0 && !lines[end].trim()) end--;
+  return end;
+}
+// 맨 아래 상태 줄의 자리(없으면 -1). 아래쪽 빈 줄을 떼고 40줄 안에서만 찾는다
 function hermesStatusAt(lines) {
-  for (let i = lines.length - 1; i >= Math.max(0, lines.length - 40); i--) if (HERMES_STATUS_LINE.test(lines[i])) return i;
+  const end = lastNonEmpty(lines);
+  if (end < 0) return -1;
+  for (let i = end; i >= Math.max(0, end - 39); i--) if (HERMES_STATUS_LINE.test(lines[i])) return i;
   return -1;
 }
 // 화면 → 'blocked' | 'working' | 'idle' | null(Hermes 화면이 아니거나 아직 그려지지 않음).
@@ -54,7 +62,8 @@ export function hermesStateOf(text) {
 function hermesInkStateOf(text) {
   const lines = hermesLines(text);
   const at = hermesStatusAt(lines);
-  const tail = lines.slice(Math.max(0, (at < 0 ? lines.length : at) - 18), at < 0 ? lines.length : at + 4).join('\n'); // 창은 상태 줄 바로 위·아래에 뜬다
+  const end = at < 0 ? lastNonEmpty(lines) + 1 : at;
+  const tail = lines.slice(Math.max(0, end - 18), at < 0 ? end : at + 4).join('\n'); // 창은 상태 줄 바로 위·아래에 뜬다(상태 줄이 없어도 아래 빈 줄에 가리지 않게)
   if (HERMES_BLOCKED.some((re) => re.test(tail))) return 'blocked';
   if (at < 0) return null;
   const head = HERMES_STATUS_LINE.exec(lines[at])[1].trim();
@@ -319,8 +328,9 @@ export function claudeDetailView(text) {
 const CODEX_HINTS = [/^Ask Codex to do anything$/i, /^Find and fix a bug in @filename$/i, /^Explain this codebase$/i, /^Summarize recent commits$/i, /^Implement \{feature\}$/i, /^Write tests for @filename$/i, /^Improve documentation in @filename$/i, /^Run \/review on my current changes$/i, /^Use \/skills to list available skills$/i];
 export function codexInputBox(text) {
   const lines = String(text || '').split('\n').map((l) => l.replace(/\s+$/, ''));
+  const end = lastNonEmpty(lines);
   let at = -1;
-  for (let i = lines.length - 1; i >= Math.max(0, lines.length - 30); i--) if (/^\s*›(\s|$)/.test(lines[i])) { at = i; break; }
+  for (let i = end; i >= Math.max(0, end - 29); i--) if (/^\s*›(\s|$)/.test(lines[i])) { at = i; break; }
   if (at < 0) return { found: false, text: '', above: lines };
   const body = [lines[at].replace(/^\s*›\s?/, '')];
   for (let i = at + 1; i < lines.length && lines[i].trim() && /^\s{2}/.test(lines[i]); i++) body.push(lines[i].trim());
@@ -346,7 +356,7 @@ const AGY_DIALOG = [
   ['select_hint', /↑\/↓\s*navigate/i],
   ['permission', /^\s*Requesting permission for\b/im],
   ['question', /^\s*(?:Run this command|Allow access to this file|Do you want to proceed|Do you trust the contents of this project)\?/im],
-  ['choice', /^\s*(?:[>❯›]\s*)?(?:\d+[.)]\s*)?(?:Yes|No),\s+\S/m],
+  ['choice', /^\s*(?:[>❯›]\s+(?:\d+[.)]\s*)?|\d+[.)]\s+)(?:Yes|No),\s+\S/m],
   ['choice', /^\s*(?:[>❯›]\s*)?(?:\d+[.)]\s*)?(?:No, deny|No, exit|Approve plan)\b/m],
   ['yes_no', /\[y\/N\]/i],
 ];
@@ -460,8 +470,9 @@ export function parseAgyQuestionDialog(text) {
 // 여러 줄 글은 상자 안 다음 줄들로 이어진다. 빈 칸은 "⌸ ❯" 뒤가 비어 있다. 상자 위가 대화(사용자 글은 "❯ 글", 답은 "● 글")
 export function dshInputBox(text) {
   const lines = String(text || '').split('\n').map((l) => l.replace(/\s+$/, ''));
+  const last = lastNonEmpty(lines);
   let end = -1;
-  for (let i = lines.length - 1; i >= Math.max(0, lines.length - 40); i--) if (/^\s*╰─/.test(lines[i])) { end = i; break; }
+  for (let i = last; i >= Math.max(0, last - 39); i--) if (/^\s*╰─/.test(lines[i])) { end = i; break; }
   let start = -1;
   for (let i = end - 1; i >= 0 && i >= end - 30; i--) if (/^\s*╭─/.test(lines[i])) { start = i; break; }
   if (end < 0 || start < 0 || !lines.slice(start + 1, end).some((l) => /^\s*(⌸\s*)?❯/.test(l))) return { found: false, text: '', above: lines };
@@ -582,8 +593,9 @@ const PI_SCROLL_RULE = /^─{2,}.*[↑↓]\s*\d+\s+more.*$/;
 export function piInputBox(text) {
   const lines = String(text || '').split('\n').map((l) => l.replace(/\s+$/, ''));
   const isRule = (l) => PI_RULE.test(l.trim()) || PI_SCROLL_RULE.test(l.trim());
+  const end = lastNonEmpty(lines);
   let bottom = -1;
-  for (let i = lines.length - 1; i >= Math.max(0, lines.length - 30); i--) if (isRule(lines[i])) { bottom = i; break; }
+  for (let i = end; i >= Math.max(0, end - 29); i--) if (isRule(lines[i])) { bottom = i; break; }
   if (bottom < 1) return { found: false, text: '', above: lines };
   let top = -1;
   for (let i = bottom - 1; i >= Math.max(0, bottom - 60); i--) if (isRule(lines[i])) { top = i; break; }

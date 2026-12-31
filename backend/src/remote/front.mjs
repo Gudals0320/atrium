@@ -77,6 +77,7 @@ export class RevTunnel extends Tunnel {
   async _open() {
     this.timer = null;
     if (this.state === 'stopped') return;
+    const gen = ++this._gen; // stop과 엇갈린 비동기 포트 고르기를 걸러내는 세대 번호
     this._set('connecting');
     const err = [];
     let child;
@@ -89,7 +90,7 @@ export class RevTunnel extends Tunnel {
       const s = d.toString('utf8');
       err.push(s); if (err.length > 80) err.shift();
       tail = (tail + s).slice(-4000);
-      if (this.child === child && this.state !== 'up' && /remote forward success/i.test(tail)) { this.bindFails = 0; this._set('up'); this.log(`back tunnel ${this.target} up: remote 127.0.0.1:${this.remotePort} -> 127.0.0.1:${this.localPort} (pid ${child.pid})`); }
+      if (this.child === child && this.state !== 'up' && this.state !== 'stopped' && gen === this._gen && /remote forward success/i.test(tail)) { this.bindFails = 0; this._set('up'); this.log(`back tunnel ${this.target} up: remote 127.0.0.1:${this.remotePort} -> 127.0.0.1:${this.localPort} (pid ${child.pid})`); }
     });
     child.on('error', (e) => err.push(String(e.message)));
     child.on('exit', async (code) => {
@@ -97,11 +98,24 @@ export class RevTunnel extends Tunnel {
       if (this.child !== child) return;
       this.child = null;
       const text = err.join('').trim();
-      if (this.state === 'stopped') return;
+      if (this.state === 'stopped' || gen !== this._gen) return;
       if (BIND_FAILED.test(text)) {
         this.bindFails++;
         this.log(`back tunnel ${this.target}: remote port ${this.remotePort} busy (${this.bindFails})`);
-        if (this.bindFails >= 2 && this.pickPort) { try { const p = await this.pickPort(this.remotePort); if (p) { this.remotePort = p; this.bindFails = 0; } } catch (e) { this.log(`back tunnel ${this.target}: new port failed ${e.message}`); } }
+        if (this.bindFails >= 2 && this.pickPort) {
+          this._opening = true; // 포트 고르는 동안 겹치는 start()를 막는다
+          try {
+            const p = await this.pickPort(this.remotePort);
+            if (this.state === 'stopped' || gen !== this._gen) return;
+            if (p) { this.remotePort = p; this.bindFails = 0; }
+          } catch (e) {
+            if (this.state === 'stopped' || gen !== this._gen) return;
+            this.log(`back tunnel ${this.target}: new port failed ${e.message}`);
+          } finally {
+            if (gen === this._gen) this._opening = false;
+          }
+        }
+        if (this.state === 'stopped' || gen !== this._gen) return;
         return this._again('remotePortBusy');
       }
       const why = notDebug(text);

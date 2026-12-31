@@ -170,9 +170,11 @@ export const ADAPTERS = {
     build(ctx) {
       const resumed = !!(ctx.resume && ctx.harnessSessionId);
       const files = [];
+      const safeSid = String(ctx.sessionId || '').replace(/[^A-Za-z0-9_-]/g, '');
       let rules = [];
       if (ctx.instructions && ctx.filesDir) {
-        const dir = path.join(ctx.filesDir, 'agy').split('\\').join('/');
+        // 세션별 안내문 폴더로 분리해 서로 다른 AGY 세션이 AGENTS.md를 덮어쓰지 않게 한다(sessionId가 없으면 기존 공용 경로 유지)
+        const dir = (safeSid ? path.join(ctx.filesDir, 'agy', `s-${safeSid}`) : path.join(ctx.filesDir, 'agy')).split('\\').join('/');
         files.push({ file: `${dir}/AGENTS.md`, text: `${ctx.instructions.text}\n` });
         rules = ['--add-dir', dir];
       }
@@ -180,7 +182,6 @@ export const ADAPTERS = {
       const board = hasTrust ? { ...AGY_BOARD_SETTINGS, trustedWorkspaces: ctx.trustedWorkspaces } : AGY_BOARD_SETTINGS;
       let settingsArgs = agySettingsArgs(ctx.launcherArgs || [], board, undefined, ctx.statusLine || null); // P203: 판 설정(대체 화면)과 사용자 --settings를 합친다. P211: 판의 상태 줄 명령
       // trustedWorkspaces가 길면 Windows 명령줄 길이 한도(8KB/32KB)를 넘을 수 있어 파일로 전달한다
-      const safeSid = String(ctx.sessionId || '').replace(/[^A-Za-z0-9_-]/g, '');
       if (hasTrust && ctx.filesDir && safeSid && settingsArgs.length >= 2 && settingsArgs[settingsArgs.length - 2] === '--settings' && settingsArgs.filter((x) => x === '--settings').length === 1) {
         const jsonText = String(settingsArgs[settingsArgs.length - 1] || '');
         if (jsonText.trim().startsWith('{')) {
@@ -196,7 +197,7 @@ export const ADAPTERS = {
       const args = [...(resumed ? ['--conversation', ctx.harnessSessionId] : []), ...(ctx.model ? ['--model', agyModelArg(ctx.model, ctx.launcherArgs || [])] : []), ...rules, ...settingsArgs];
       return { args, env: agyEnv(), files, harnessSessionId: resumed ? ctx.harnessSessionId : null, resumed }; // k13: OSC 8 링크 끄기
     },
-    isBoardLine: (argv) => argv.some((a) => /[\\/]agy$/.test(String(a))),
+    isBoardLine: (argv) => argv.some((a) => /[\\/]agy(?:[\\/]s-[A-Za-z0-9_-]+)?$/.test(String(a))),
   },
   // P270: dsh(DeepSeek Harness). 공식 dsh에는 터미널 대화 화면이 없어 커뮤니티 dsh-TUI(dsh-tui)로 띄운다. 상태는 dsh-TUI가 스스로 OSC 7501(앱 이름 dsh-tui)로 알린다.
   //   세션 ID는 dsh가 정해 뜬 뒤에 안다(dsh.mjs dshSessionOf), 이어 가기는 --resume <ID>(dsh-tui가 env DSH_TUI_RESUME_SESSION으로 넘긴다). 판의 것은 세션마다 쓴 덧씌움(--patch)으로 준다: 안내문(시스템 프롬프트 조각을 더하는 플러그인, dsh.mjs),
@@ -383,7 +384,17 @@ export function wrapperFiles({ dir, env = {}, node, script }) {
   return out;
 }
 export function removeWrapperDir(filesDir, kind, sessionId) {
-  if (!filesDir || !sessionId || !ADAPTERS[kind] || !ADAPTERS[kind].pathWrapper) return false;
+  if (!filesDir || !sessionId) return false;
+  if (kind === 'agy') {
+    const safeSid = String(sessionId).replace(/[^A-Za-z0-9_-]/g, '');
+    if (!safeSid) return false;
+    try {
+      fs.rmSync(path.join(String(filesDir), 'agy', `s-${safeSid}`), { recursive: true, force: true });
+      fs.rmSync(path.join(String(filesDir), 'agy', `settings-${safeSid}.json`), { force: true });
+      return true;
+    } catch { return false; }
+  }
+  if (!ADAPTERS[kind] || !ADAPTERS[kind].pathWrapper) return false;
   try { fs.rmSync(wrapperDirOf(filesDir, kind, sessionId), { recursive: true, force: true }); return true; } catch { return false; }
 }
 
@@ -492,7 +503,15 @@ export function agySessionOf({ cwd, since = 0, home = agyHomeOf(), exclude = [],
   try { names = fs.readdirSync(path.join(home, 'conversations')); } catch { return null; }
   const uris = [...new Set([agyWorkspaceUri(cwd), encodeURI(agyWorkspaceUri(cwd))].map((u) => u.toLowerCase()))];
   const ex = new Set(exclude.filter(Boolean).map((x) => String(x).toLowerCase()));
-  const hit = (text, u) => { for (let i = text.indexOf(u); i >= 0; i = text.indexOf(u, i + 1)) if (text[i + u.length] !== '/') return true; return false; };
+  const hit = (text, u) => {
+    for (let i = text.indexOf(u); i >= 0; i = text.indexOf(u, i + 1)) {
+      const next = text[i + u.length];
+      // 바로 뒤가 경로·이름 이어짐 글자(/, \, 영숫자, ._~%+-, 비ASCII)이면 하위 폴더나 형제 폴더(예: atrium-wt)이므로 제외한다
+      // (단, 잘못된 UTF-8 바이너리 경계 바이트에서 나온 U+FFFD는 경계로 본다)
+      if (next === undefined || next === '\ufffd' || !/[\/\\a-z0-9._~%+-]|[^\x00-\x7f]/i.test(next)) return true;
+    }
+    return false;
+  };
   const found = [];
   for (const n of names) {
     const m = AGY_DB.exec(n);
@@ -502,7 +521,7 @@ export function agySessionOf({ cwd, since = 0, home = agyHomeOf(), exclude = [],
     const born = st.birthtimeMs || st.mtimeMs;
     if (born < since - 5000) continue;
     let text = '';
-    try { const fd = fs.openSync(file, 'r'); try { const buf = Buffer.alloc(Math.min(st.size, 4 * 1024 * 1024)); text = buf.toString('latin1', 0, fs.readSync(fd, buf, 0, buf.length, 0)).toLowerCase(); } finally { fs.closeSync(fd); } } catch { continue; }
+    try { const fd = fs.openSync(file, 'r'); try { const buf = Buffer.alloc(Math.min(st.size, 4 * 1024 * 1024)); text = buf.toString('utf8', 0, fs.readSync(fd, buf, 0, buf.length, 0)).toLowerCase(); } finally { fs.closeSync(fd); } } catch { continue; }
     if (!uris.some((u) => hit(text, u))) continue;
     found.push({ id: m[1].toLowerCase(), at: born });
   }

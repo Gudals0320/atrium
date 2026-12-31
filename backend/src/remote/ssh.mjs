@@ -37,7 +37,11 @@ export function sshRun(target, line, { input = null, timeoutMs = 30000, ssh = 's
     child.stderr.on('data', (d) => err.push(d));
     child.on('error', (e) => finish(null, e.code === 'ENOENT' ? 'ENOENT ssh' : e.message));
     child.on('close', (code) => finish(code));
-    if (input != null) child.stdin.end(input); else child.stdin.end();
+    // 일찍 끝남·ENOENT·EPIPE 시 stdin error 이벤트가 처리되지 않아 프로세스가 죽는 것을 막는다
+    if (child.stdin) {
+      child.stdin.on('error', () => {});
+      if (input != null) child.stdin.end(input); else child.stdin.end();
+    }
   });
 }
 
