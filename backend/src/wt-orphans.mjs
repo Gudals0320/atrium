@@ -304,7 +304,7 @@ export function attachWtOrphans(b, { now = () => Date.now(), graceMs = ORPHAN_GR
       status.delete(x.key); since.delete(x.key);
       event('worktree_orphan_removed', { key: w.key, path: x.path, branch: x.branch || null, target, merge, leftover: r.leftover || null, ...(r.copies ? { recordCopies: r.copies } : {}), ...(r.ignored ? { ignored: r.ignored } : {}) });
       log('removed orphan worktree ' + x.path + (x.branch ? ' (' + x.branch + ')' : '') + ' -> in ' + target + (r.leftover ? ' leftover ' + JSON.stringify(r.leftover) : ''));
-      if ((!merge && !former.quiet) || r.ignored) tell(w, x, target, merge, former, r.ignored); // 걷은 병합 봇 체크아웃은 이벤트·로그만(알릴 주인이 없다)
+      if ((!merge && !former.quiet) || r.ignored) tell(w, x, target, merge, former, r.ignored, !!r.parked); // 걷은 병합 봇 체크아웃은 이벤트·로그만(알릴 주인이 없다)
       syncCard(w.key);
       changed();
       return;
@@ -334,10 +334,10 @@ export function attachWtOrphans(b, { now = () => Date.now(), graceMs = ORPHAN_GR
     leads.sort((a, c) => (c.touchedAt || c.createdAt || 0) - (a.touchedAt || a.createdAt || 0));
     return leads[0] || null;
   }
-  function tell(w, x, target, merge, former, ignored = null) {
+  function tell(w, x, target, merge, former, ignored = null, parked = false) {
     const to = notifyTarget(w, former);
     if (!to || !b.queue || typeof b.queue.enqueue !== 'function') return;
-    try { b.queue.enqueue(to.sessionId, t(langFor(b, to), 'removed', { path: x.path, branch: x.branch || null, target, merge, ignored }), { origin: { kind: 'board' } }); } catch (e) { log('wt orphan tell ' + e.message); }
+    try { b.queue.enqueue(to.sessionId, t(langFor(b, to), 'removed', { path: x.path, branch: x.branch || null, target, merge, ignored, parked }), { origin: { kind: 'board' } }); } catch (e) { log('wt orphan tell ' + e.message); }
   }
 
   // ---------- 사람 할 일 카드(리포마다 하나) ----------

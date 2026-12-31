@@ -87,7 +87,7 @@ import { PERMISSION_MODES as MODES, touchesRemoteRules, touchesVoiceFix, resolve
 import { attachRecall } from './recall.mjs'; // P7: 되살리기, 닫힌 세션 다시 열기, 판 밖 대화(ARCH 4절 J)
 import { ensureShimExe } from './shim-exe.mjs'; // P208: atrium.exe 꾸러미
 import { attachBranch, childShims, childBundle, approvalArgsOf } from './branch.mjs'; // P8: 가지 펼치기(하위 세션 명령, 상한, 나무 자리, ARCH 4절 K)
-import { resolveLauncher, checkGateway, checkCommand, splitArgs, startWords, startOpt, keysOpt, paneKeysOpt, effortArgsOf, effortIgnoredLine } from './launchers.mjs'; // P330: effortIgnoredLine
+import { resolveLauncher, defaultPermission, checkGateway, checkCommand, splitArgs, startWords, startOpt, keysOpt, paneKeysOpt, effortArgsOf, effortIgnoredLine } from './launchers.mjs'; // P330: effortIgnoredLine
 import { takesModel, modelIgnoredLine } from './harness-contract.mjs'; // P330 // P33: 호출자. P97: 실행 명령
 import { humanPrompt } from './decisions.mjs'; // P284: 터미널에 직접 친 글
 import { orchOf, orchPromptLines } from './orchestration.mjs'; // P296: 자체 오케스트레이션
@@ -188,7 +188,7 @@ export function spawnPlanOf(b, p) {
     return resolveLauncher(L.get(p.launcher), over);
   }
   const kind = p.kind || 'claude';
-  return { kind, flavor: null, launcher: null, command: '', model: p.model || null, effort: p.effort || null, permissionMode: p.permissionMode || 'manual', extraArgs: [], env: null, gateway: null, args: Array.isArray(p.args) ? p.args.map(String) : splitArgs(p.args), startCommand: null };
+  return { kind, flavor: null, launcher: null, command: '', model: p.model || null, effort: p.effort || null, permissionMode: p.permissionMode || defaultPermission(kind), extraArgs: [], env: null, gateway: null, args: Array.isArray(p.args) ? p.args.map(String) : splitArgs(p.args), startCommand: null };
 }
 
 const VOICE_OTHERS_MAX = 8; // 다듬기 문맥의 다른 세션·워크스페이스 이름 수
@@ -2419,9 +2419,10 @@ export class Backend {
     // P33: 띄울 값은 호출자(launchers.mjs)가 정한다. 함께 준 값(모델 등)이 호출자 값을 덮는다. 호출자 없이 부르면 준 값만 쓴다(atrium child, CLI --kind)
     const plan = spawnPlanOf(this, p);
     // P185: 사람이 승인 방식을 주고 띄우는 다른 종류(atrium spawn --kind codex --mode bypassPermissions)는 그 방식을 하네스의 승인 인자로 옮긴다
-    //   (atrium child와 같은 표 APPROVAL_ARGS. 호출자의 추가 인자에 승인 인자가 있으면 호출자 것이 이긴다). 전에는 기록만 하고 인자를 붙이지 않았다
-    if (p.permissionMode && !p.branch && plan.kind !== 'claude' && plan.kind !== SHELL) {
-      const ap = approvalArgsOf(plan.kind, String(p.permissionMode), (plan.args || []).map(String), plan.startCommand || ''); // P330: omh는 승인 인자를 받지 않는다
+    //   런처 없이 kind: 'agy'로 띄울 때도 AGY 기본 승인 방식(bypassPermissions → --dangerously-skip-permissions)을 붙여 샌드박스가 판 명령을 막지 않게 한다
+    const effMode = p.permissionMode || (!p.launcher && !p.launcherDef && plan.kind === 'agy' ? defaultPermission('agy') : null);
+    if (effMode && !p.branch && plan.kind !== 'claude' && plan.kind !== SHELL) {
+      const ap = approvalArgsOf(plan.kind, String(effMode), (plan.args || []).map(String), plan.startCommand || ''); // P330: omh는 승인 인자를 받지 않는다
       if (ap.args.length) plan.args = [...(plan.args || []), ...ap.args];
     }
     // P208: 명시한 노력 수준(atrium child --effort)은 Claude Code 밖 하네스의 인자로 옮기고 호출자 인자의 같은 값을 이긴다(Codex -c model_reasoning_effort).

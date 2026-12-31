@@ -18,6 +18,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { workspaceOf, gitProbe } from './git.mjs';
 import { boardMakesWorktree, makeChildWorktree, undoChildWorktree, omoMainWarning, omoBranchNote, boardWtRoot, occupiedWorktrees } from './child-worktree.mjs'; // P382: 다른 하네스의 --worktree, OMO 경고
+import { isSlotWorktree } from './worktree-names.mjs';
 import { uploadsReadRule } from './uploads.mjs'; // P162
 import { ROLE_RE } from './links.mjs';
 import { SIZE_STEPS } from './canvas.mjs';
@@ -1364,11 +1365,27 @@ export class Branch {
       if (!x) continue;
       this.byParentKill.add(id); // P81: 부모가 끈 것이라 닫힘 알림을 보내지 않는다
       const kj = x.worker && x.worker.keep && x.worker.keptJob ? x.worker.keptJob : null; // lean-workers: --keep 워커가 마지막 착지 때 남긴 치우기 일
+      const slotWt = !kj && x.cwd && x.workspaceKey ? (() => {
+        const root = this.lander && typeof this.lander.wsRoot === 'function' ? this.lander.wsRoot(x.workspaceKey) : null;
+        if (!root || !isSlotWorktree(x.cwd, root, boardWtRoot(b))) return null;
+        return { root, worktree: x.cwd };
+      })() : null;
       try {
         const r = await b.kill({ session: id, confirm: true }); if (!r.closed) this.byParentKill.delete(id);
-        const cleaned = kj && r.closed && this.lander ? await this.lander.clean(kj).catch((e) => ({ ok: false, why: e.code || e.message })) : null; // 깨끗하고 대상에 들었을 때만 지운다(clean이 다시 본다)
-        if (cleaned) { b.store.addEvent(id, 'land_cleanup', { path: kj.worktree, by: 'child-kill', ...cleaned }); this.lander.changed(null); }
-        killed.push({ name: x.name, closed: !!r.closed, ...(cleaned ? { worktree: cleaned.ok ? 'removed' : 'kept:' + (cleaned.why || '?') } : {}), ...(cleaned && cleaned.ignored ? { note: this.lander.ignoredText(lang, kj, cleaned).replace(/^\[Atrium\] /, '') } : {}) }); // note: 무시 파일을 옮긴 자리, 또는 옮기지 못해 워크트리를 남긴 까닭
+        let cleanJob = kj;
+        // 고정 슬롯 워크트리 워커를 child-kill로 닫았을 때: 깨끗하고 합쳐졌으면(커밋 없는 새 워커 포함) 30분 유예를 기다리지 않고 즉시 detached 주차해 다음 워커가 같은 슬롯을 바로 재사용하게 한다
+        if (!cleanJob && slotWt && r.closed && this.lander) {
+          const occ = occupiedWorktrees(b).map((p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase());
+          const wk = String(slotWt.worktree).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+          if (!occ.some((o) => o === wk || o.startsWith(wk + '/'))) {
+            const pr = await gitProbe(slotWt.worktree).catch(() => null);
+            const target = await this.lander.baseTarget(slotWt.root, null, this.lander.config(slotWt.root)).catch(() => null);
+            if (pr && pr.isRepo && pr.branch && target) cleanJob = { root: slotWt.root, worktree: slotWt.worktree, branch: pr.branch, target, keepBranch: true };
+          }
+        }
+        const cleaned = cleanJob && r.closed && this.lander ? await this.lander.clean(cleanJob).catch((e) => ({ ok: false, why: e.code || e.message })) : null; // 깨끗하고 대상에 들었을 때만 지운다/주차한다(clean이 다시 본다)
+        if (cleaned) { b.store.addEvent(id, 'land_cleanup', { path: cleanJob.worktree, by: 'child-kill', ...cleaned }); this.lander.changed(null); }
+        killed.push({ name: x.name, closed: !!r.closed, ...(cleaned ? { worktree: cleaned.ok ? 'removed' : 'kept:' + (cleaned.why || '?') } : {}), ...(cleaned && cleaned.ignored ? { note: this.lander.ignoredText(lang, cleanJob, cleaned).replace(/^\[Atrium\] /, '') } : {}) }); // note: 무시 파일을 옮긴 자리, 또는 옮기지 못해 워크트리를 남긴 까닭
       }
       catch (e) { this.byParentKill.delete(id); killed.push({ name: x.name, closed: false, error: e.code || e.message }); }
     }

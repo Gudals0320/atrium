@@ -23,6 +23,8 @@ import { slotName, isSlotName, slotWtBase, slotWtPath, isSlotWorktree } from '..
 import { ensureAtriumDir, checkDocs, RUNTIME_DIRS } from '../src/doc-check.mjs';
 import { kindOf, listFiles } from '../src/know-sources.mjs';
 import { attachWtOrphans } from '../src/wt-orphans.mjs';
+import { WorktreeSessions } from '../src/worktree-session.mjs';
+import { spawnPlanOf } from '../src/backend.mjs';
 import { DEFAULTS } from '../src/settings.mjs';
 import { blockedPath } from '../../scripts/check-public.mjs';
 
@@ -359,5 +361,49 @@ test('병렬 슬롯 재사용·미주차 슬롯 보호·worktreeRoot 슬롯 치�
     const b3 = await b.branch.spawnChild(lead, { name: 'b3', kind: 'agy', worktree: 'q3', wait: false });
     assert.equal(path.basename(b3.worktreePath), 'wt-3');
     assert.equal(G(b1.worktreePath, 'rev-parse', '--abbrev-ref', 'HEAD'), b1.worktreeBranch, '미주차 슬롯의 브랜치는 그대로 보존된다');
+  } finally { await stop(); }
+});
+
+test('일반 슬롯 워커 child-kill 즉시 주차·worktree.discard 슬롯 보존·AGY bare spawn 권한 기본값', async () => {
+  // 1) 런처 없이 kind: 'agy'로 띄울 때 기본 권한 모드는 bypassPermissions다
+  const agyPlan = spawnPlanOf({}, { kind: 'agy' });
+  assert.equal(agyPlan.permissionMode, 'bypassPermissions');
+  assert.equal(spawnPlanOf({}, { kind: 'agy', permissionMode: 'auto' }).permissionMode, 'auto');
+  assert.equal(spawnPlanOf({}, { kind: 'claude' }).permissionMode, 'manual');
+
+  // 2) 일반(non-keep) AGY 슬롯 워커를 child-kill로 닫으면 30분 유예 없이 즉시 detached 주차돼 다음 워커가 wt-1을 재사용한다
+  const { b, dir, add, stop } = await board();
+  try {
+    const lead = add('lead', { kind: 'agy' });
+    const r1 = await b.branch.spawnChild(lead, { name: 'w1', kind: 'agy', worktree: 'quick-a', wait: false });
+    const slot1 = r1.worktreePath;
+    assert.equal(path.basename(slot1), 'wt-1');
+    const killed = await b.branch.killChild(lead, { name: 'w1' });
+    assert.equal(killed.killed[0].closed, true);
+    assert.equal(killed.killed[0].worktree, 'removed');
+    assert.ok(fs.existsSync(slot1), 'child-kill 뒤에도 슬롯 폴더가 보존된다');
+    assert.equal(G(slot1, 'rev-parse', '--abbrev-ref', 'HEAD'), 'HEAD', '즉시 detached 주차된다');
+    const r2 = await b.branch.spawnChild(lead, { name: 'w2', kind: 'agy', worktree: 'quick-b', wait: false });
+    assert.ok(same(r2.worktreePath, slot1), '다음 워커가 wt-2를 만들지 않고 wt-1을 바로 재사용한다');
+
+    // 3) WorktreeSessions.removeDirect(worktree.discard): force:false는 미추적 파일이 있으면 거절하고, 깨끗할 때는 진행 메모 백업·정리 후 detached 주차한다
+    b.closeSession([...b.sessions.values()].find((x) => x.name === 'w2'));
+    const ws = new WorktreeSessions(b);
+    fs.writeFileSync(path.join(slot1, 'unsaved.txt'), 'keep me\n');
+    const drDirty = await ws.removeDirect({ root: dir, path: slot1, branch: r2.worktreeBranch, target: 'dev', keepBranch: false, force: false });
+    assert.equal(drDirty.removed, false);
+    assert.equal(drDirty.error, 'dirty');
+    assert.ok(fs.existsSync(path.join(slot1, 'unsaved.txt')), 'force:false일 때 미추적 파일은 지우지 않는다');
+    fs.unlinkSync(path.join(slot1, 'unsaved.txt'));
+    fs.mkdirSync(path.join(slot1, '.atrium', 'progress'), { recursive: true });
+    fs.writeFileSync(path.join(slot1, '.atrium', 'progress', 'w2-note.md'), '# memo\n');
+    const dr = await ws.removeDirect({ root: dir, path: slot1, branch: r2.worktreeBranch, target: 'dev', keepBranch: false, force: false });
+    assert.equal(dr.removed, true, JSON.stringify(dr));
+    assert.equal(dr.parked, true);
+    assert.equal(dr.branchDeleted, true);
+    assert.ok(fs.existsSync(slot1), 'discard 뒤에도 슬롯 폴더가 남아 신뢰가 유지된다');
+    assert.equal(G(slot1, 'rev-parse', '--abbrev-ref', 'HEAD'), 'HEAD');
+    assert.ok(fs.existsSync(path.join(dir, '.atrium', 'progress', 'w2-note.md')), '진행 메모가 주 체크아웃으로 백업된다');
+    assert.equal(fs.existsSync(path.join(slot1, '.atrium', 'progress', 'w2-note.md')), false, '슬롯 안 진행 메모는 비워 다음 워커 누출을 막는다');
   } finally { await stop(); }
 });
