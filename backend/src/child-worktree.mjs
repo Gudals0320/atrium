@@ -21,13 +21,14 @@ import { parseWorktreeList } from './worktree-areas.mjs';
 import { STATUS_ARGS, parseStatusZ, dirtyEntries } from './land-git.mjs';
 import { ensureAtriumDir } from './doc-check.mjs';
 import { sessionMachine } from './remote/machines.mjs';
+import { GIT_TIMEOUT_MS } from './git.mjs';
 
 import { textError, textOf } from './text-error.mjs'; // P423: 글은 texts/board-cli.mjs(오류는 글 열쇠: 판 API·/branch가 받는 쪽 언어로 짓는다)
 const B = (lang, k, v) => textOf(lang, 'board.' + k, v);
 const slash = (p) => (p ? String(p).split(path.sep).join('/') : p);
 const normKey = (p) => (p ? String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() : '');
 const clip = (s, n) => { const t = String(s || '').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
-function gitRun(args, timeout = 30000, raw = false) {
+function gitRun(args, timeout = GIT_TIMEOUT_MS, raw = false) {
   return new Promise((res) => execFile('git', args, { encoding: 'utf8', windowsHide: true, timeout }, (err, out, errOut) => res({ ok: !err, out: raw ? String(out || '') : String(out || ''), err: String(errOut || (err && err.message) || '') })));
 }
 
@@ -124,15 +125,17 @@ export function childWtPlan({ root, cwd = root, name, live = [], branchExists = 
 // 워크트리를 만든다(또는 있는 같은 브랜치 워크트리·빈 슬롯을 다시 쓴다). probe: git.mjs gitProbe(cwd)
 //   occupied: 살아 있는 세션이 점유 중인 경로 배열 또는 () => 배열(잠금 안에서 최신 스냅샷을 읽는다)
 //   → { dir, branch, base, slot?, via, reused, slotReused, prevHead?, made: { dir, branch }, release }
-export async function makeChildWorktree({ cwd, name, probe, wtRoot = '', from = null, occupied = [] }) {
+export async function makeChildWorktree({ cwd, name, probe, wtRoot = '', from = null, occupied = [], _git = gitRun }) {
   const root = (probe && (probe.mainRoot || probe.root)) || cwd;
   return withRepoLock(root, async () => {
     const [list, br, headRev] = await Promise.all([
-      gitRun(['-C', root, 'worktree', 'list', '--porcelain'], 5000),
-      gitRun(['-C', root, 'rev-parse', '--verify', '--quiet', 'refs/heads/' + wtBranch(name)], 5000),
-      from ? Promise.resolve({ ok: true, out: 'refs/heads/' + from }) : gitRun(['-C', cwd, 'rev-parse', '--verify', '--quiet', 'HEAD'], 5000),
+      _git(['-C', root, 'worktree', 'list', '--porcelain'], GIT_TIMEOUT_MS),
+      _git(['-C', root, 'rev-parse', '--verify', '--quiet', 'refs/heads/' + wtBranch(name)], GIT_TIMEOUT_MS),
+      from ? Promise.resolve({ ok: true, out: 'refs/heads/' + from }) : _git(['-C', cwd, 'rev-parse', '--verify', '--quiet', 'HEAD'], GIT_TIMEOUT_MS),
     ]);
-    const live = list.ok ? parseWorktreeList(list.out) : [];
+    if (!list.ok) throw textError('git_failed', 'board.cwGitFailed', { err: clip(list.err || 'git worktree list failed', 300) });
+    if (!from && (!headRev.ok || !headRev.out.trim())) throw textError('git_failed', 'board.cwGitFailed', { err: clip(headRev.err || 'git rev-parse HEAD failed', 300) });
+    const live = parseWorktreeList(list.out);
     const liveOcc = typeof occupied === 'function' ? occupied() : (occupied || []);
     const allOccupied = [...liveOcc, ...claimedSlots];
     const occKeys = allOccupied.map(normKey).filter(Boolean);
@@ -142,11 +145,11 @@ export async function makeChildWorktree({ cwd, name, probe, wtRoot = '', from = 
     const nonMain = live.filter((w) => w && !w.main && !w.prunable);
     const candidates = nonMain.filter((w) => w.detached && !w.branch && isSlotWorktree(w.path, root, wtRoot) && !isOccupied(normKey(w.path)));
     await Promise.all(candidates.map(async (w) => {
-      const st = await gitRun(['-C', w.path, ...STATUS_ARGS], 15000, true);
+      const st = await _git(['-C', w.path, ...STATUS_ARGS], GIT_TIMEOUT_MS, true);
       if (!st.ok || dirtyEntries(parseStatusZ(st.out), w.path).length > 0) dirty.push(w.path);
     }));
     const freshOcc = typeof occupied === 'function' ? occupied() : (occupied || []);
-    const startRef = headRev.ok && headRev.out.trim() ? headRev.out.trim() : (from ? 'refs/heads/' + from : 'HEAD');
+    const startRef = from ? 'refs/heads/' + from : headRev.out.trim();
     const plan = childWtPlan({
       root, cwd, name, live, branchExists: br.ok && !!br.out.trim(),
       occupied: [...freshOcc, ...claimedSlots], dirty, dirExists: fs.existsSync, wtRoot,

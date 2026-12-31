@@ -117,6 +117,13 @@ export function landGit({ cwd, branch, target, holder = null, push = false, expe
       const m = git(holder, ['merge', '--ff-only', tip]);
       if (!m.ok) { const code = landErrorCode(m.err + '\n' + m.out, 'ff_failed'); return fail(code, { tip, from, err: m.err || m.out, files: overlapFiles(m.err) }); }
     } else {
+      // update-ref 직전 대상 브랜치를 체크아웃한 워크트리가 없는지 다시 확인한다(체크아웃된 브랜치에 update-ref 하면 인덱스가 꼬인다)
+      const wl = git(cwd, ['worktree', 'list', '--porcelain']);
+      if (!wl.ok) return fail('holder_unknown', { tip, from, err: wl.err || 'git worktree list failed' });
+      const wantRef = 'branch refs/heads/' + target;
+      if (String(wl.out || '').split(/\r?\n/).some((l) => l.trim() === wantRef)) {
+        return fail('holder_moved', { tip, from, err: 'target branch ' + target + ' is checked out in a worktree' });
+      }
       const u = git(cwd, ['update-ref', '-m', 'atrium land ' + branch, 'refs/heads/' + target, tip, from]);
       if (!u.ok) return fail(landErrorCode(u.err, 'ref_failed'), { tip, from, err: u.err });
     }

@@ -367,8 +367,13 @@ export class WorktreeSessions {
     // 세션 닫기(워크트리는 남긴다: claude -w의 나가기 질문에 남기기로 답한다). 지우기는 그 뒤 판이 한다
     const br = b.branch;
     if (br && br.byParentKill) br.byParentKill.add(s.sessionId); // 위 세션에게 닫힘 알림을 보내지 않는다
-    try { await b.kill({ session: s.sessionId, confirm: true, worktree: 'keep', after: 'archive' }); }
+    let kr;
+    try { kr = await b.kill({ session: s.sessionId, confirm: true, worktree: 'keep', after: 'archive' }); }
     catch (e) { if (br && br.byParentKill) br.byParentKill.delete(s.sessionId); throw e; }
+    if (!kr || !kr.closed) {
+      if (br && br.byParentKill) br.byParentKill.delete(s.sessionId);
+      throw apiError('not_closed', `session did not close: ${v.name}`);
+    }
     const r = await this.removeDirect(job);
     this.discarded(job, { via: 'board', ...r });
     return { ...v, closed: true, via: 'board', keepBranch, force, ...r };

@@ -77,8 +77,9 @@ export const LEFTOVER_DELAYS_MS = [60_000, 5 * 60_000, 30 * 60_000];
 
 export class Lander {
   // b: 백엔드(sessions, store, remoteWt, queue, kill, sleeper, api, log). units: WorkUnits
-  constructor(b, units, { cleanDelayMs = 1500, closeDelayMs = 300, leftoverDelaysMs = LEFTOVER_DELAYS_MS, ignoredMaxBytes = IGNORED_MAX_BYTES, ignoredMaxFiles = IGNORED_MAX_FILES } = {}) {
+  constructor(b, units, { cleanDelayMs = 1500, closeDelayMs = 300, leftoverDelaysMs = LEFTOVER_DELAYS_MS, ignoredMaxBytes = IGNORED_MAX_BYTES, ignoredMaxFiles = IGNORED_MAX_FILES, worktreeList: wtList = worktreeList } = {}) {
     this.b = b; this.units = units; this.cleanDelayMs = cleanDelayMs; this.closeDelayMs = closeDelayMs; this.leftoverDelaysMs = leftoverDelaysMs;
+    this._worktreeList = wtList;
     this.ignoredMax = { maxBytes: ignoredMaxBytes, maxFiles: ignoredMaxFiles };
     this.noteRides = new Map(); // 전달 ID → { sid, lines }(실어 보낸 landNotes. 실패·취소되면 되돌린다)
     this.leftoverTimers = new Set();
@@ -151,8 +152,9 @@ export class Lander {
     const v = landVerdict({ probe, repoCommonDir, target, parentRoot });
     const out = { ...v, unitId: unit.id, ws, root, target, bundle, probe, cfg, ...(rw ? { remote: rw.remote } : {}), ...(home ? { homeNote: homeNoteOf(child, childName, { lang: this.langOf(unit.from) }) } : {}) };
     if (!v.route) return out;
-    const list = await worktreeList(root).catch(() => null);
-    const h = list ? list.find((w) => w.branch === target) : null;
+    const list = await this._worktreeList(root).catch(() => null);
+    if (!list) throw apiError('git_failed', 'git worktree list failed');
+    const h = list.find((w) => w.branch === target);
     return { ...out, holder: h ? h.path : null };
   }
   // 하위 일 머리 셋째 줄 끝 한 마디: 브랜치(워크트리)에서 일하는 하위면 착지 순서. unit = 그 일(--review면 meta.landReview)
@@ -333,8 +335,9 @@ export class Lander {
       const cfg = this.config(root);
       const { left } = !o.after && this.bundles.isModerator(w.sessionId) ? await this.bundleGate(w, lang) : { left: [] };
       const { target, bundle } = m.bundle ? await this.bundles.resolve(root, m.target, await this.baseTarget(root, unit, cfg)) : { target: m.target, bundle: false };
-      const list = await worktreeList(root).catch(() => null);
-      const h = list ? list.find((x) => x.branch === target) : null;
+      const list = await this._worktreeList(root).catch(() => null);
+      if (!list) throw apiError('git_failed', 'git worktree list failed');
+      const h = list.find((x) => x.branch === target);
       return { mode: 'self', ...(left.length ? { warn: [this.leftText(lang, left)] } : {}), bundle, name: shownName(w) || w.name, unit: unit.id, worktree: m.worktree, branch: m.branch, tip: m.tip /* 검토한 끝: CLI가 브랜치의 지금 끝과 견준다(land-git.mjs expect) */, remote: !!m.remote, target, holder: h ? h.path : null, push: !!cfg.config.push && !bundle, root };
     }
     if (sessionMachine(caller)) throw apiError('remote', t(lang, 'no.remote'));
@@ -349,7 +352,12 @@ export class Lander {
     if (plan.why === 'ahead_unknown') throw apiError('land_unknown', t(lang, 'notComparable', { branch: plan.probe.branch, target: plan.target }));
     if (!plan.route && plan.why !== 'no_commits') throw apiError(plan.why || 'no_land', t(lang, 'no.why', { why: plan.why }));
     let holder = plan.holder;
-    if (!plan.route) { const list = await worktreeList(plan.root).catch(() => null); const h = list ? list.find((x) => x.branch === plan.target) : null; holder = h ? h.path : null; }
+    if (!plan.route) {
+      const list = await this._worktreeList(plan.root).catch(() => null);
+      if (!list) throw apiError('git_failed', 'git worktree list failed');
+      const h = list.find((x) => x.branch === plan.target);
+      holder = h ? h.path : null;
+    }
     return { mode: 'self', ...(left.length ? { warn: [this.leftText(lang, left)] } : {}) /* CLI가 착지하기 전에 보인다 */, bundle: !!plan.bundle, unit: unit ? unit.id : null, worktree: plan.probe.root, branch: plan.probe.branch, tip: plan.probe.tip, target: plan.target, holder: holder || null, push: !!plan.cfg.config.push && !plan.bundle, root: plan.root, ahead: plan.probe.ahead };
   }
   // CLI가 착지한 뒤. 판이 git으로 대상이 끝 커밋을 품는지 보고 남긴다
@@ -504,9 +512,10 @@ export class Lander {
       if (!job.force && branch && (await this.bundles.usersOf(branch, root)).length) return { ok: false, why: 'bundle_open', worktree: false, branch: false }; // 살아 있는 워커가 아직 이 묶음 브랜치에 착지하려 한다
       const target = job.force ? job.target : await this.liveTarget(root, job.target);
       if (!job.force && branch && target === branch && this.bundles.isBundle(branch)) return { ok: false, why: 'not_merged', worktree: false, branch: false }; // 제 브랜치와 견주면 늘 들어 있다(묶음 브랜치의 워크트리를 묶음 브랜치로 판정하지 않는다)
-      const list = await worktreeList(root).catch(() => null);
-      const row = list ? list.find((w) => slash(w.path).toLowerCase() === slash(worktree).toLowerCase()) : null;
-      if (list && list.length && slash(list[0].path).toLowerCase() === slash(worktree).toLowerCase()) return { ok: false, why: 'main_checkout' }; // 주 체크아웃은 지우지 않는다
+      const list = await this._worktreeList(root).catch(() => null);
+      if (!list) return { ok: false, why: 'git_failed', worktree: false, branch: false };
+      const row = list.find((w) => slash(w.path).toLowerCase() === slash(worktree).toLowerCase()) || null;
+      if (list.length && slash(list[0].path).toLowerCase() === slash(worktree).toLowerCase()) return { ok: false, why: 'main_checkout' }; // 주 체크아웃은 지우지 않는다
       let removed = !row, parked = false, leftover = null, copies = 0, ignored = null;
       if (row) {
         // 깨끗한지: 판 런타임(.atrium/ 아래 추적 안 한 것)은 빼고 본다. 런타임만 남았으면 진행 메모를 주 체크아웃으로 옮겨 두고 --force로 지운다
