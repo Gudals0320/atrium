@@ -1039,9 +1039,8 @@ export class Backend {
   // "+ 리포 열기": 폴더를 골라 빈 워크스페이스를 만든다(이미 있으면 그대로)
   async workspaceOpen(p) {
     const raw = String((p && p.path) || '').trim();
-    if (!raw || !isSafeLocalPath(raw)) throw keyed(apiError('bad_request', `폴더를 찾을 수 없습니다: ${p && p.path}`), 'noFolder', { path: p && p.path });
-    const dir = path.resolve(raw);
-    if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw keyed(apiError('bad_request', `폴더를 찾을 수 없습니다: ${p.path}`), 'noFolder', { path: p.path });
+    const dir = raw && isSafeLocalPath(raw) ? path.resolve(raw) : null;
+    if (!dir || !fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw keyed(apiError('bad_request', `폴더를 찾을 수 없습니다: ${p && p.path}`), 'noFolder', { path: p && p.path });
     // P195: "Git 저장소로 시작" — git init과 빈 첫 커밋을 한 뒤 키를 잡는다(처음부터 저장소 키, 열쇠 옮기기 없음)
     const git = p.gitInit === true ? await initRepo(dir) : null;
     const ws = await workspaceOf(dir);

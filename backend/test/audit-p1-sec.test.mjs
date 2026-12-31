@@ -12,7 +12,7 @@ import { StaticFiles, WebServer, listDirs, isSafeLocalPath } from '../src/web.mj
 import { ApiServer } from '../src/api.mjs';
 import { Backend } from '../src/backend.mjs';
 import { Updater } from '../src/updater.mjs';
-import { parseRelease, prepareRelease } from '../src/update.mjs';
+import { parseRelease, prepareRelease, checkDownloadUrl, parseTarballChecksum } from '../src/update.mjs';
 
 const tmp = (p = 'mtask-p1-sec-') => fs.mkdtempSync(path.join(os.tmpdir(), p));
 
@@ -194,6 +194,40 @@ test('P1-14: prepareRelease는 SHA-256 해시 불일치 시 풀기 전에 integr
       verify: async () => ({ ok: true, problems: [] }),
     });
     assert.ok(fs.existsSync(rOk.root));
+
+    // 4. 다중 항목 SHA256SUMS 자산(sha256Url)에서 타르볼 해시만 골라 검증하고, 체크섬 없는 기존 릴리즈도 호환 유지한다
+    const multiSums = `${badSha}  Atrium-Setup.exe\n${goodSha}  v0.9.1.tar.gz\n`;
+    assert.equal(parseTarballChecksum(multiSums, 'v0.9.1'), goodSha);
+    assert.equal(parseTarballChecksum(`${badSha}  Atrium-Setup.exe\n`, 'v0.9.1'), null);
+    assert.equal(checkDownloadUrl('https://objects.githubusercontent.com/abc/SHA256SUMS').ok, false, '직접 CDN 주소는 거부');
+    assert.equal(checkDownloadUrl('https://objects.githubusercontent.com/abc/SHA256SUMS', undefined, { allowAssetCdn: true }).ok, true, '리다이렉트 hop에서만 CDN 허용');
+
+    const tgz2 = makeTgz({
+      'repo-v0.9.1/backend/package.json': JSON.stringify({ name: 'b', version: '0.9.1' }),
+      'repo-v0.9.1/app/package.json': JSON.stringify({ name: 'a', version: '0.9.1' }),
+    });
+    const sha2 = crypto.createHash('sha256').update(tgz2).digest('hex');
+    const rUrl = await prepareRelease({
+      dir,
+      release: { tag: 'v0.9.1', version: '0.9.1', tarball: 'http://127.0.0.1/t2.tgz', sha256Url: 'http://127.0.0.1/SHA256SUMS' },
+      fetchBuf: async (u) => (u.endsWith('SHA256SUMS') ? Buffer.from(`${badSha}  Atrium.exe\n${sha2}  v0.9.1.tar.gz\n`) : tgz2),
+      npm: async () => {},
+      verify: async () => ({ ok: true, problems: [] }),
+    });
+    assert.ok(fs.existsSync(rUrl.root));
+
+    const tgz3 = makeTgz({
+      'repo-v0.9.2/backend/package.json': JSON.stringify({ name: 'b', version: '0.9.2' }),
+      'repo-v0.9.2/app/package.json': JSON.stringify({ name: 'a', version: '0.9.2' }),
+    });
+    const rLegacy = await prepareRelease({
+      dir,
+      release: { tag: 'v0.9.2', version: '0.9.2', tarball: 'http://127.0.0.1/t3.tgz' },
+      fetchBuf: async () => tgz3,
+      npm: async () => {},
+      verify: async () => ({ ok: true, problems: [] }),
+    });
+    assert.ok(fs.existsSync(rLegacy.root), '체크섬 없는 기존 릴리즈 호환 유지');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -6,7 +6,6 @@
 //   P70 dev 채널(판 설정 updateChannel): 릴리즈 목록(releases?per_page=30)에서 정식과 사전 릴리즈(dev 빌드, 태그 v<x.y.z>-dev.<n>) 가운데 가장 높은 버전을 고른다.
 // - 받기 주소는 이 저장소의 GitHub 주소만 받는다(https, api.github.com·github.com·codeload.github.com). 가짜 서버(127.0.0.1)는 API 주소를 바꾼 시험에서만.
 // - 바꾸기(update-swap.mjs)는 백엔드만 끄고 터미널 서버는 그대로 둔다. 새 백엔드가 터미널 세션에 다시 붙는다(ARCH 4절 C3).
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,6 +25,7 @@ const t = makeT(TEXTS, 'update');
 export const UPDATE_REPO = 'Gudals0320/atrium';
 export const DEFAULT_UPDATE_API = `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`;
 export const OFFICIAL_HOSTS = ['api.github.com', 'github.com', 'codeload.github.com'];
+export const RELEASE_ASSET_CDN_HOSTS = ['objects.githubusercontent.com', 'release-assets.githubusercontent.com'];
 export const CURRENT_FILE = 'current.json';
 export const RESULT_FILE = 'last-update.json';
 export const JOB_FILE = 'swap-job.json';
@@ -144,7 +144,7 @@ export async function fetchLatest(fetchJson, apiUrl = DEFAULT_UPDATE_API, channe
 
 const isLoopback = (h) => h === '127.0.0.1' || h === 'localhost' || h === '[::1]' || h === '::1';
 // 받기 주소 검사. 이 저장소의 GitHub 주소만(https). 가짜 서버는 API 주소를 127.0.0.1로 바꾼 시험에서 그 주소와 같은 출처만
-export function checkDownloadUrl(url, apiUrl = DEFAULT_UPDATE_API) {
+export function checkDownloadUrl(url, apiUrl = DEFAULT_UPDATE_API, { allowAssetCdn = false } = {}) {
   let u;
   try { u = new URL(url); } catch { return { ok: false, reason: 'bad_url' }; }
   let api = null;
@@ -152,6 +152,7 @@ export function checkDownloadUrl(url, apiUrl = DEFAULT_UPDATE_API) {
   if (api && apiUrl !== DEFAULT_UPDATE_API && isLoopback(api.hostname) && u.origin === api.origin) return { ok: true, test: true };
   if (u.protocol !== 'https:') return { ok: false, reason: 'not_https' };
   if (u.username || u.password) return { ok: false, reason: 'credentials' };
+  if (allowAssetCdn && RELEASE_ASSET_CDN_HOSTS.includes(u.hostname)) return { ok: true, assetCdn: true };
   if (!OFFICIAL_HOSTS.includes(u.hostname)) return { ok: false, reason: 'host' };
   let p;
   try { p = decodeURIComponent(u.pathname).toLowerCase(); } catch { return { ok: false, reason: 'bad_url' }; }
@@ -194,11 +195,11 @@ export async function httpGetJson(url, { timeoutMs = 20000, lang = 'en' } = {}) 
   if (x.statusCode !== 200) throw new Error(t(lang, 'checkHttp', { status: x.statusCode }));
   return JSON.parse(body.toString('utf8'));
 }
-// 압축을 받는다. 넘겨 주기(30x)도 주소마다 다시 검사한다
-export async function download(url, { apiUrl = DEFAULT_UPDATE_API, maxBytes = 300 * 1024 * 1024, onBytes, timeoutMs = 120000, lang = 'en' } = {}) {
+// 압축을 받는다. 넘겨 주기(30x)도 주소마다 다시 검사한다(릴리즈 자산의 GitHub CDN 302 리다이렉트만 hop > 0에서 허용)
+export async function download(url, { apiUrl = DEFAULT_UPDATE_API, maxBytes = 300 * 1024 * 1024, onBytes, timeoutMs = 120000, lang = 'en', allowAssetRedirect = false } = {}) {
   let cur = url;
   for (let hop = 0; hop < 6; hop++) {
-    const ok = checkDownloadUrl(cur, apiUrl);
+    const ok = checkDownloadUrl(cur, apiUrl, { allowAssetCdn: allowAssetRedirect && hop > 0 });
     if (!ok.ok) throw Object.assign(new Error(t(lang, 'downloadUrlBad', { reason: ok.reason, url: cur })), { code: 'bad_download_url' });
     const x = await get(cur, { timeoutMs, lang });
     if (x.statusCode >= 300 && x.statusCode < 400 && x.headers.location) { x.resume(); cur = new URL(x.headers.location, cur).href; continue; }
@@ -206,6 +207,26 @@ export async function download(url, { apiUrl = DEFAULT_UPDATE_API, maxBytes = 30
     return readBody(x, maxBytes, onBytes, lang);
   }
   throw new Error(t(lang, 'tooManyRedirects'));
+}
+
+// SHA256SUMS 본문에서 소스 타르볼의 해시를 고른다. 단일 해시 파일이면 그대로 쓰고, 여러 줄이면 타르볼 항목만 고른다
+export function parseTarballChecksum(text, tag = '') {
+  const entries = [];
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const m = /^([0-9a-f]{64})(?:\s+\*?(.+))?$/i.exec(line);
+    if (m) entries.push({ hash: m[1].toLowerCase(), file: m[2] ? m[2].trim() : null });
+  }
+  if (!entries.length) return null;
+  if (entries.length === 1 && (!entries[0].file || /\.(tar\.gz|tgz)$/i.test(entries[0].file))) return entries[0].hash;
+  const tagLow = String(tag || '').toLowerCase();
+  const hit = entries.find((e) => e.file && (
+    /^(source\.tar\.gz|atrium-.*\.tar\.gz)$/i.test(path.posix.basename(e.file))
+    || (tagLow && path.posix.basename(e.file).toLowerCase() === `${tagLow}.tar.gz`)
+    || /\.(tar\.gz|tgz)$/i.test(e.file)
+  ));
+  return hit ? hit.hash : null;
 }
 
 // ---------- 압축 풀기(tar, tar.gz) ----------
@@ -418,13 +439,11 @@ export async function prepareRelease({ dir, release, apiUrl = DEFAULT_UPDATE_API
     // P1-14: 릴리즈에 SHA-256 해시(직접 값 또는 체크섬 자산)가 제공되면 풀기 전에 무결성을 검증한다(기존 릴리즈 호환 유지)
     let wantSha = typeof release.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(release.sha256.trim()) ? release.sha256.trim().toLowerCase() : null;
     if (!wantSha && release.sha256Url) {
-      const sumBuf = await fetchBuf(release.sha256Url, { apiUrl, maxBytes: 256 * 1024, lang });
-      const m = sumBuf.toString('utf8').match(/\b([0-9a-f]{64})\b/i);
-      if (!m) throw Object.assign(new Error('invalid checksum asset'), { code: 'integrity_failed' });
-      wantSha = m[1].toLowerCase();
+      const sumBuf = await fetchBuf(release.sha256Url, { apiUrl, maxBytes: 256 * 1024, lang, allowAssetRedirect: true });
+      wantSha = parseTarballChecksum(sumBuf.toString('utf8'), release.tag);
     }
     if (wantSha) {
-      const gotSha = crypto.createHash('sha256').update(tgz).digest('hex');
+      const gotSha = createHash('sha256').update(tgz).digest('hex');
       if (gotSha !== wantSha) throw Object.assign(new Error(`tarball sha256 mismatch: expected ${wantSha}, got ${gotSha}`), { code: 'integrity_failed' });
     }
     step('extract', { bytes: tgz.length });
