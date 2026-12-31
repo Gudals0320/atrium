@@ -3059,6 +3059,7 @@ export default {
     wk: '하위', wkTitle: '하위 세션: 응답 필요 {need}, 작업 중 {work}, 작업 완료 {done}', more: '더 보기',
     guest: { to: '@{name}에게', of: '@{a}의 하위 @{b}', close: '닫기', closeTitle: '이 칸을 닫습니다 (Esc)', gone: '끝난 세션', back: '@{name}의 대화로 돌아가기' },
     menu: { read: '읽기로 보기', term: '터미널로 보기', wake: '깨우기', canvas: '캔버스에서 보기', ok: '작업 완료 확인', stop: '멈추기', out: '내 대화에서 빼기' },
+    wakeTitle: '절전 중인 세션을 깨웁니다',
     backRead: '읽기로 돌아가기', askFold: '질문 접기', askOpen: '질문 펼치기', askGone: '질문이 끝났거나 바뀌어 보내지 않았습니다.', askLater: '터미널이 아직 답을 받을 수 없습니다. 잠시 뒤 다시 보내 주세요.', byBoard: '답을 보고 판이 만든 질문', bySession: '세션이 올린 질문', moreCards: '남은 질문 {n}',
     errorAsk: '오류로 멈췄습니다. 이어서 하게 할까요?', goOn: '이어서 해 달라고 하기', goOnText: '이어서 해 주세요.',
     in: { sleepP: '보내면 깨어남', askP: '답한 뒤 전달', workP: '일 끝나면 전달',

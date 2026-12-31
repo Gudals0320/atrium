@@ -1,11 +1,12 @@
 // 읽기 화면의 순수 함수(lib/read-view.js, lib/sdk-face.js buildItems 넓힌 칸)와 두 언어 문구. 창 시험은 e2e/read-view.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { buildItems } from '../src/renderer/lib/sdk-face.js';
-import { ansiLines, lineFacts, statusOf, modelText, modelLine, sentKey } from '../src/renderer/lib/read-status.js';
+import { ansiLines, lineFacts, statusOf, modelText, modelLine, sentKey, modelTitle, compactStatusLabel } from '../src/renderer/lib/read-status.js';
 import { READ_KINDS } from '../src/renderer/lib/read-view.js';
 import { READ_KINDS as BOARD_KINDS } from '../../backend/src/read-kinds.mjs';
-import { dropAsked, faceOf, canRead, isReading, readPhoneFace, savePhoneFace, toolKind, toolLine, callRow, visibleItems, itemKey, itemSig, isLong, emptyRead, mergeRead, KEEP_MAX, KEEP_TO, nowRow, callNow, askText, stepMarks, rowPlace, durText, atEnd, subStrip, subNow, SUB_ROWS, canStop, stopView, stopPress, STOP_SLOW_MS, pendItems, joinPend } from '../src/renderer/lib/read-view.js';
+import { dropAsked, faceOf, canRead, isReading, paneTermActive, sleepPaneSwitch, canSwitchMobileTalk, sleepCardFaceAction, readPhoneFace, savePhoneFace, toolKind, toolLine, callRow, visibleItems, itemKey, itemSig, isLong, emptyRead, mergeRead, KEEP_MAX, KEEP_TO, nowRow, callNow, askText, stepMarks, rowPlace, durText, atEnd, subStrip, subNow, SUB_ROWS, canStop, stopView, stopPress, STOP_SLOW_MS, pendItems, joinPend } from '../src/renderer/lib/read-view.js';
 import { translate } from '../src/renderer/lib/i18n.js';
 import { parseMarkdown, boldHead, plainText } from '../src/renderer/lib/markdown.js';
 import ko from '../src/renderer/locales/ko.js';
@@ -241,4 +242,60 @@ test('보낸 글: 기록보다 먼저 대화 끝에 서고, 기록에 적히면 
   // 받기: 기록이 없어도 실려 오고, 답마다 새것으로 바뀐다
   const none = mergeRead(emptyRead(), { ok: false, why: 'no_record', pend: [P('d1', 'queued')] }); assert.equal(none.pend.length, 1); assert.equal(none.why, 'no_record');
   const got = mergeRead(none, { ok: true, rec: 'r', messages: rec, firstSeq: 1, lastSeq: 9, pend: [] }); assert.deepEqual(got.pend, []); assert.equal(mergeRead(got, { ok: true, rec: 'r', messages: [], lastSeq: 9, pend: [P('d2', 'queued')] }).pend.length, 1);
+});
+
+test('축소 상태바(phone/slim): 모델·노력 표기와 aria-label, 펼친 칸과 CSS 말줄임 규칙', () => {
+  assert.equal(modelTitle({ model: 'Opus 5.6', effort: 'high' }), 'Opus 5.6 (high)');
+  assert.equal(modelTitle({ model: 'gemini-4-neon-medium', effort: null }), 'gemini-4-neon-medium');
+  assert.equal(modelTitle({ model: null }), '');
+  const lbl = compactStatusLabel({ perm: { id: 'auto' }, model: 'Opus 5.6', effort: 'high', ctx: { pct: 42.4 }, dir: 'atrium', open: false }, tk);
+  assert.equal(lbl, '자동 판단, Opus 5.6 high, 컨텍스트 42%, 펼치기');
+  const lblDir = compactStatusLabel({ perm: null, model: 'gpt-6-luna', effort: null, ctx: null, dir: 'atrium', open: true }, te);
+  assert.equal(lblDir, 'gpt-6-luna, atrium, show less');
+  // ReadView.jsx 축소(phone/slim) 분기: button.line과 div.more 모두에 data-role="read-model"을 그리고, read.css에서 말줄임·펼침 small 표시를 보장한다
+  const rv = fs.readFileSync(new URL('../src/renderer/ReadView.jsx', import.meta.url), 'utf8');
+  const phoneBranch = rv.slice(rv.indexOf('if (phone) {'), rv.indexOf('<div className="rv-bar nodrag"'));
+  assert.match(phoneBranch, /data-role="read-model"/);
+  assert.match(phoneBranch, /data-role="read-bar-more"[\s\S]*\{model \?/);
+  assert.match(phoneBranch, /className="line"[\s\S]*\{perm\}\{model\}/);
+  const css = fs.readFileSync(new URL('../src/renderer/read.css', import.meta.url), 'utf8');
+  assert.match(css, /\.rv-bar\.one \.line \.mdl\s*\{[^}]*min-width:\s*0[^}]*text-overflow:\s*ellipsis/);
+  assert.match(css, /\.rv-bar\.one \.more \.mdl small\s*\{\s*display:\s*inline;\s*\}/);
+  assert.match(css, /\.rv-bar:not\(\.one\) \.g > \.mdl/, '좁은 폭 숨김 규칙은 펼친 .one .more 모델을 가리지 않는다');
+});
+
+test('잠든 세션 깨우기 & 읽기·터미널 전환: 개별 전환은 깨우고, 전역 스위치는 잠든 세션을 깨우지 않는다', () => {
+  const sleep = S({ state: 'sleeping' }), waking = S({ state: 'sleeping', waking: { at: 1 } }), ready = S({ state: 'ready' });
+  // 불변식: 전역 cardFace='read'에서도 잠든 캔버스 카드는 isReading === false(그대로 잠든 얼굴)
+  assert.equal(isReading(sleep, { cardFace: 'read' }), false);
+  // PC 내 대화: 전역 터미널 스위치('all')는 잠든 세션을 터미널로 치지 않고, 개별 메뉴로 터미널을 누를 때만 keep + 깨우기
+  assert.equal(paneTermActive(sleep, null), false);
+  assert.equal(paneTermActive(sleep, 'all'), false);
+  assert.equal(paneTermActive(sleep, 'keep'), true);
+  assert.equal(paneTermActive(ready, 'all'), true);
+  assert.deepEqual(sleepPaneSwitch(sleep, null), { toTerm: true, mode: 'keep', shouldWake: true });
+  assert.deepEqual(sleepPaneSwitch(sleep, 'all'), { toTerm: true, mode: 'keep', shouldWake: true });
+  assert.deepEqual(sleepPaneSwitch(waking, null), { toTerm: true, mode: 'keep', shouldWake: false });
+  assert.deepEqual(sleepPaneSwitch(sleep, 'keep'), { toTerm: false, mode: 'read', shouldWake: false });
+  assert.deepEqual(sleepPaneSwitch(ready, null), { toTerm: true, mode: 'flip', shouldWake: false });
+  assert.deepEqual(sleepPaneSwitch(ready, 'keep'), { toTerm: false, mode: 'flip', shouldWake: false });
+  // 휴대폰 내 대화: 잠든 canRead 세션도 전환 가능(종료·셸·원격·SDK는 제외)
+  assert.equal(canSwitchMobileTalk(sleep), true);
+  assert.equal(canSwitchMobileTalk(ready), true);
+  assert.equal(canSwitchMobileTalk(S({ state: 'exited' })), false);
+  assert.equal(canSwitchMobileTalk(S({ kind: 'shell', state: 'sleeping' })), false);
+  assert.equal(canSwitchMobileTalk(S({ billing: 'sdk', state: 'sleeping' })), false);
+  // 캔버스 잠든 카드 개별 스위치: 읽기는 깨우지 않고 이 카드만 읽기 화면, 터미널은 이 카드만 깨우기
+  assert.deepEqual(sleepCardFaceAction(sleep, true, false), { sleepRead: true, switchGlobalTerm: false, shouldWake: false });
+  assert.deepEqual(sleepCardFaceAction(sleep, true, true), { sleepRead: true, switchGlobalTerm: false, shouldWake: false });
+  assert.deepEqual(sleepCardFaceAction(sleep, false, false), { sleepRead: false, switchGlobalTerm: false, shouldWake: true });
+  assert.deepEqual(sleepCardFaceAction(sleep, false, true), { sleepRead: false, switchGlobalTerm: true, shouldWake: true });
+  assert.deepEqual(sleepCardFaceAction(waking, false, true), { sleepRead: false, switchGlobalTerm: true, shouldWake: false });
+  assert.equal(sleepCardFaceAction(ready, true, false), null);
+  // 화면 구조: PC·휴대폰 내 대화의 잠든 읽기 가능 세션에 원클릭 깨우기 단추 노출 + 번역 열쇠 쌍 존재
+  const pc = fs.readFileSync(new URL('../src/renderer/MyTalks.jsx', import.meta.url), 'utf8');
+  assert.match(pc, /s\.state === 'sleeping' && reads\(s\)[\s\S]*data-action="talk-wake"/);
+  const mob = fs.readFileSync(new URL('../src/renderer/MobileTalks.jsx', import.meta.url), 'utf8');
+  assert.match(mob, /data-role="mp-sleep-bar"[\s\S]*data-action="mp-wake"/);
+  assert.ok(ko.talks.wakeTitle && en.talks.wakeTitle);
 });

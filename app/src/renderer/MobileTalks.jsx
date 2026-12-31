@@ -16,7 +16,7 @@ import { TermPane, AskCompact, askTitle, KeyBar, InputRow, QueueList, DoneOk, Se
 import { detailFetcher } from './lib/mobile-deliveries.js';
 import { detailStale, askNow, needsYou, isLive as awake, readFlag, KEYS_OPEN_KEY } from './lib/mobile.js';
 import { keyQueue } from './lib/phone.js';
-import { canRead, isAsking } from './lib/read-view.js';
+import { canRead, isAsking, canSwitchMobileTalk } from './lib/read-view.js';
 import { newDraftGate } from './lib/draft-send.js';
 import { ReadView, FaceSwitch } from './ReadView.jsx';
 import { AskBox, AskShell, AskReply } from './TalkAsk.jsx';
@@ -41,6 +41,11 @@ const wsNameOf = (ws, key) => { const w = ws.find((x) => x.key === key); return 
 const D = { back: 'm15 18-6-6 6-6', star: 'm12 4 2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z', x: 'M6 6l12 12M18 6 6 18' };
 const Ic = ({ d }) => <svg className="i" viewBox="0 0 24 24" aria-hidden="true"><path d={D[d]} /></svg>;
 const reads = (s) => canRead(s) || s.billing === 'sdk';
+const wakeMobile = (id) => call('session.wake', { session: id }).catch((e) => { toast(errText(e), 'error'); return null; });
+const pickMobileFace = (s, toRead) => {
+  setTalkTerm(s.sessionId, toRead ? null : 'keep');
+  if (!toRead && s.state === 'sleeping' && !s.waking) wakeMobile(s.sessionId).then((r) => { if (!r) setTalkTerm(s.sessionId, null); });
+};
 function useNow(ms) { const [n, set] = useState(Date.now()); useEffect(() => { const h = setInterval(() => set(Date.now()), ms); return () => clearInterval(h); }, [ms]); return n; }
 
 // 칸마다의 상태(첫 화면, 전환 단추, 아래 탭의 수가 같은 값을 본다)
@@ -121,7 +126,7 @@ export function TalkConv({ id, subs = [], out, onGo, onBack, onSub, onUp, scale,
   useLayoutEffect(() => { cover(sw.pos()); });
   const pick = (i) => { touch(ids[i]); if (document.activeElement) document.activeElement.blur(); sw.go(i); if (i !== at) onGo(ids[i]); };
   const mute = useSessionMute(s ? s.sessionId : null), scheds = useScheds(s ? s.sessionId : null, !!s && s.kind !== 'shell' && !out);
-  const term = useTalkTerm(s ? s.sessionId : ''), face = s && canRead(s) && awake(s);
+  const term = useTalkTerm(s ? s.sessionId : ''), face = canSwitchMobileTalk(s);
   useEffect(() => { setInfo(false); }, [id]);
   const [left, setLeft] = useState(null), path = useRef(subs); // 방금 떠난 하위의 쪽: 옆으로 나가는 동안만
   useEffect(() => { const old = path.current; path.current = subs; if (old.length <= subs.length || out) return undefined; const i = old.length - 1; setLeft({ id: old[i], host: i ? old[i - 1] : id }); const h = setTimeout(() => setLeft(null), 280); return () => clearTimeout(h); }, [subs]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -134,7 +139,7 @@ export function TalkConv({ id, subs = [], out, onGo, onBack, onSub, onUp, scale,
         <button type="button" className="mt-mp-back" data-action="mp-back" aria-label={t('talks.all')} onClick={onBack}><Ic d="back" /><span>{t('talks.all')}</span></button>
         <div className="mt-mp-title" role="button" tabIndex={0} data-action="mp-info" aria-expanded={info} onClick={() => setInfo((x) => !x)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setInfo((x) => !x); } }}><b><span className="nm" data-role="talk-title">{v.name(s)}</span></b><span>{[s.name, shownRole(s.role)].filter(Boolean).join(' · ')}</span></div>
         <UsagePill compact view={usage} />
-        {face ? <FaceSwitch className="phone" on={!term} onPick={(r) => setTalkTerm(s.sessionId, r ? null : 'keep')} /> : null}
+        {face ? <FaceSwitch className="phone" on={!term} onPick={(r) => pickMobileFace(s, r)} /> : null}
       </header>
       <nav ref={nav} className={`mt-tp-strip ${size(n)}${n > 16 ? ' roll' : ''}`} style={{ gridTemplateColumns: `repeat(${stripCols(n)}, minmax(0, 1fr))` }} data-role="talks-strip" hidden={n < 2}>
         {v.list.map((x, i) => { const st = v.states[i], w = stateWords(st, now, t); return (
@@ -178,7 +183,7 @@ function TalkSub({ id, host, top = false, out = false, touch, onSub, onUp, scale
         <button type="button" className="mt-mp-back" data-action="mp-sub-back" aria-label={t('talks.guest.back', { name: bossName.current })} onClick={onUp}><Ic d="back" /></button>
         <div className="mt-mp-title"><b><span className="nm" data-role="talk-title"><i>@{bossName.current} ›</i> @{s.name}</span></b><span>{gone ? t('talks.guest.gone') : roleName(s)}</span></div>
         <UsagePill compact view={usage} />
-        {!gone && canRead(s) && awake(s) ? <FaceSwitch className="phone" on={!term} onPick={(r) => setTalkTerm(id, r ? null : 'keep')} /> : null}
+        {!gone && canSwitchMobileTalk(s) ? <FaceSwitch className="phone" on={!term} onPick={(r) => pickMobileFace(s, r)} /> : null}
       </header>
       <section className="mt-tp-page" data-role="mp-talk" data-talk={id} data-name={s.name}>
         <TalkPage s={s} st={st} card={card} more={cards.filter((d) => d.sessionId === id && !d.deferred && (d.kind === 'decide' || d.kind === 'check')).length - 1} cur={here && !gone} to onRec={setRec} touch={touch} onSub={onSub} scale={scale} bump={bump} />
@@ -295,10 +300,11 @@ function TalkPage({ s, st, card, more, cur, touch, onSub, onRec, to = false, sca
       <div className="mt-ms-termarea reading" data-role="mp-termview" data-face={showTerm ? 'term' : 'read'} onPointerDown={() => { if (s.unseen) touch(id); }} onWheel={() => { if (s.unseen) touch(id); }}>
         {showTerm ? (cur ? <TermPane s={s} scale={scale} direct={false} onDirectEnd={() => {}} /> : null)
           : reads(s) ? <ReadView s={s} className="phone" stopHere={false} error={detail && detail.error} place={placeOf(id)} down={down} ask={ask} runs={(p) => <Runs {...p} id={id} onOpen={onSub} />} answered={!!here} onTerminal={sdk ? undefined : () => { setTalkTerm(id, 'ask'); touch(id); }} />
-          : <div className="mt-mp-cover mt-ms-cover" data-role="mp-asleep"><p>{t(s.state === 'exited' ? 'phone.exited' : 'phone.asleep')}</p>{s.state === 'sleeping' ? <button type="button" className="mt-mp-btn pri" data-action="mp-wake" onClick={() => call('session.wake', { session: id }).catch((e) => toast(errText(e), 'error'))}>{s.waking ? t('phone.waking') : t('phone.wake')}</button> : null}</div>}
+          : <div className="mt-mp-cover mt-ms-cover" data-role="mp-asleep"><p>{t(s.state === 'exited' ? 'phone.exited' : 'phone.asleep')}</p>{s.state === 'sleeping' ? <button type="button" className="mt-mp-btn pri" data-action="mp-wake" disabled={!!s.waking} onClick={() => wakeMobile(id)}>{s.waking ? t('phone.waking') : t('phone.wake')}</button> : null}</div>}
       </div>
       {showTerm || !reads(s) ? ask : null}
       {st.k === 'done' ? <DoneOk id={id} row={showTerm || !reads(s)} /> : null}
+      {!showTerm && reads(s) && s.state === 'sleeping' ? <div className="mt-tp-sleep" data-role="mp-sleep-bar"><span>{t(s.waking ? 'phone.waking' : 'phone.asleep')}</span><button type="button" className="mt-mp-btn pri" data-action="mp-wake" disabled={!!s.waking} onClick={() => wakeMobile(id)}>{t(s.waking ? 'phone.waking' : 'phone.wake')}</button></div> : null}
       {cur ? <QueueList id={id} /> : null}
       {showTerm && cur ? <KeyBar need={need} open={keysOpen} setOpen={setKeysOpen} onKey={press} bump={bump} /> : null}
       {to ? <div className="mt-tp-to" data-role="talk-to">{t('talks.guest.to', { name: s.name })}</div> : null}

@@ -26,7 +26,7 @@ import { TerminalView } from './TerminalView.jsx';
 import { boardPlan } from './crash-watch.js'; // P86
 import { ChatView } from './ChatView.jsx';
 import { ReadView, FaceSwitch, useReadAgain } from './ReadView.jsx'; // 읽기 화면(터미널 대신 대화 기록)
-import { canRead, isReading, faceOf } from './lib/read-view.js';
+import { canRead, isReading, faceOf, sleepCardFaceAction } from './lib/read-view.js';
 import { SdkFace, SdkMiddle, SdkNow } from './SdkView.jsx'; // P363: SDK 세션(터미널 없음)의 가까이 얼굴. P367: 중간 얼굴·지금 하는 일 한 줄
 import { SdkTag } from './AuthRelay.jsx';
 import { ForkSdkRow } from './Revive.jsx'; // P360: SDK로 갈라 열기
@@ -139,7 +139,7 @@ function GitLine({ s }) {
 // P11: 콘솔 머리(목업): 종류 아이콘, 세션마다 다른 색 점, 이름(굵게), 표시들, 오른쪽에 상태 알약과 동작 아이콘.
 //   머리 높이와 글은 월드 28px·13px(P324: 배율과 상관없이 고정. 화면에서 8px 아래가 되는 배율부터는 틀 얼굴로 가린다)
 // strip: 읽기 화면이 서브에이전트 줄을 보이는 카드라 같은 것을 말하는 칩을 뺀다
-function Header({ s, strip = false, onKill, onMenu, onScheds }) {
+function Header({ s, strip = false, sleepRead = false, onSleepFace = null, onKill, onMenu, onScheds }) {
   const t = useT();
   const waiting = s.state === 'waiting' || s.state === 'trust_wait';
   useTick(waiting);
@@ -180,7 +180,7 @@ ${t('rename.dblHint')}`} onDoubleClick={(e) => { e.stopPropagation(); setRenamin
       {mem != null && mem >= 1 && <span className="mt-node-meta" data-role="mem" title={t('node.memTitle')}>{mem >= 1024 ? `${(mem / 1024).toFixed(1)}GB` : `${Math.round(mem)}MB`}</span>}
       {s.model && <span className="mt-node-meta" title={s.cwd}>{s.model}</span>}
       {waiting && since && <span className="mt-waited">{ago(since)}</span>}
-      {canRead(s) && <CardFace s={s} />}
+      {canRead(s) && <CardFace s={s} sleepRead={sleepRead} onSleepFace={onSleepFace} />}
       <StatePill s={s} />
       <button className="mt-x nodrag" title={t('node.menuTitle')} data-action="node-menu" onClick={onMenu}><Icon name="more" /></button>
       <button className="mt-x nodrag kill" title={t('node.killTitle')} data-action="kill" onClick={onKill}><Icon name="x" /></button>
@@ -588,10 +588,12 @@ const onScrollbarDown = (e) => {
   if (el && el.classList && el.classList.contains('mt-chat') && e.nativeEvent.offsetX >= el.clientWidth) e.stopPropagation();
 };
 
-// 머리줄의 "읽기 | 터미널". 모든 카드가 함께 바뀐다(판 설정 cardFace). 답하려고 잠깐 터미널로 연 카드에서 읽기를 누르면 그 카드만 돌아온다
-function CardFace({ s }) {
+// 머리줄의 "읽기 | 터미널". 모든 카드가 함께 바뀐다(판 설정 cardFace). 답하려고 잠깐 터미널로 연 카드에서 읽기를 누르면 그 카드만 돌아온다.
+// 잠든 카드는 전역 스위치의 영향을 받지 않으며, 이 카드에서 직접 "읽기"를 누르면 깨우지 않고 읽기 화면으로, "터미널"을 누르면 이 카드만 깨운다
+function CardFace({ s, sleepRead = false, onSleepFace = null }) {
   const t = useT();
   const read = useStore((st) => faceOf(st.settings)) === 'read', once = useReadAgain(s);
+  if (s.state === 'sleeping') return <FaceSwitch on={sleepRead ? true : null} title={t('read.switch')} onPick={(on) => onSleepFace && onSleepFace(on)} />;
   const pick = (on) => { if (on && read) setTermOnce(s.sessionId, false); else pickFace(on); };
   return <FaceSwitch on={read && !once} title={t('read.switchAll')} onPick={pick} />;
 }
@@ -621,6 +623,8 @@ function SessionNodeInner({ id, selected }) {
   }, [killAsk, id]);
   const [menu, setMenu] = useState(false);
   const [schedsOpen, setSchedsOpen] = useState(false); // P397
+  const [sleepRead, setSleepRead] = useState(false);
+  useEffect(() => { if ((!s || s.state !== 'sleeping') && sleepRead) setSleepRead(false); }, [s, sleepRead]);
   const docked = useStore((st) => dockOf(id));
   // P23: 이 덩어리 안 세션끼리 연결이 있으면 가운데 점이 보인다(Docks.jsx DockLinks가 점끼리 선을 겹쳐 그린다)
   const dockLinked = useStore((st) => { const d = dockOf(id); if (!d) return false; for (const l of st.links.values()) if (d.members.includes(l.from) && d.members.includes(l.to)) return true; return false; });
@@ -659,6 +663,14 @@ function SessionNodeInner({ id, selected }) {
   xVisible.current = face !== 'icon' && !zSmall; // 머리줄의 X가 보이는 조건(styles.css .z-small)
   const idle = (s.state === 'ready' || s.state === 'shell_idle') && !isFinished(s) && s.lastActivityAt && Date.now() - s.lastActivityAt > IDLE_DIM_MS;
   const asleep = s.state === 'sleeping'; // P21: 터미널 대신 잠든 얼굴(아이콘 얼굴은 달 표시)
+  const showSleepRead = asleep && sleepRead && canRead(s) && face === 'close';
+  const onSleepFace = (toRead) => {
+    const act = sleepCardFaceAction(s, toRead, faceOf(getState().settings) === 'read');
+    if (!act) return;
+    setSleepRead(act.sleepRead);
+    if (act.switchGlobalTerm) pickFace(false);
+    if (act.shouldWake) wakeSession(id);
+  };
   const tier = tierOf(s); // P85
 
   return (
@@ -673,9 +685,9 @@ function SessionNodeInner({ id, selected }) {
       {/* P23: 덩어리 안에서는 가장자리 손잡이 대신 가운데 점으로 잇는다(분할선과 겹치지 않게, 잇기 모드에서만 끈다) */}
       {docked && <Handle type="source" position={Position.Top} id="c" className="mt-handle h-c nodrag" title={t('dock.dotTitle')} />}
       {runsRing(tier, face) && <RunRing w={n.w} h={n.h} />}
-      {face !== 'icon' && <Header s={s} strip={face === 'close' && reader && (read || s.billing === 'sdk')} onKill={() => setKilling(true)} onMenu={() => setMenu((m) => !m)} onScheds={() => setSchedsOpen((o) => !o)} />}
+      {face !== 'icon' && <Header s={s} strip={face === 'close' && ((reader && (read || s.billing === 'sdk')) || showSleepRead)} sleepRead={sleepRead} onSleepFace={onSleepFace} onKill={() => setKilling(true)} onMenu={() => setMenu((m) => !m)} onScheds={() => setSchedsOpen((o) => !o)} />}
       {face === 'icon' && <IconRename s={s} />}
-      {!far && !(read && reader && face === 'close') && <GitLine s={s} />}
+      {!far && !((read && reader && face === 'close') || showSleepRead) && <GitLine s={s} />}
       {!far && <FollowLine s={s} />}
       {far && (s.state === 'waiting' || s.state === 'trust_wait') && (face === 'icon' || shortNode) && <AskCallout s={s} />}
       {/* P31: 가까이(터미널)가 아닌 얼굴은 본문 어디를 끌어도 머리줄처럼 노드를 옮긴다(mt-drag, Canvas.jsx onNodeDragStart). 누르기만 하면 들어간다(H4).
@@ -684,8 +696,8 @@ function SessionNodeInner({ id, selected }) {
         {/* 내 채널 L5: 터미널이 아닌 얼굴(틀·요약·middle·잠듦)에만 왼쪽 금색 띠와 왼쪽에서 번지는 금빛. 노드의 가상 요소·box-shadow(선택·작업 둘레)는 건드리지 않는 전용 바탕 칸 */}
         {s.channel && face !== 'close' && <span className="mt-chan-fx" data-role="channel-fx" aria-hidden="true" />}
         <NodeBoundary id={id} label={face === 'close' ? 'terminal' : face} compact>
-          {read && reader && face === 'close' && <ReadView s={s} room onTerminal={() => answerInTerm(id)} />}
-          {asleep && face !== 'icon' && <SleepFace s={s} w={n.w} h={n.h} far={face === 'far'} close={face === 'close'} />}
+          {((read && reader && face === 'close') || showSleepRead) && <ReadView s={s} room onTerminal={() => (showSleepRead ? onSleepFace(false) : answerInTerm(id))} />}
+          {asleep && !showSleepRead && face !== 'icon' && <SleepFace s={s} w={n.w} h={n.h} far={face === 'far'} close={face === 'close'} />}
           {/* P124: 붙은 터미널은 얼굴이 요약·틀로 바뀌어도 판이 놓을 때까지(Canvas HOLD_MS) 숨겨 둔 채 남긴다. 휠로 배율이 단계 경계를 오갈 때마다
               xterm·WebGL을 새로 만들고 셸 기록을 다시 쓰던 것(한 번에 100ms 넘는 끊김)을 없앤다. 감싸개는 display: contents라 자리와 크기는 그대로다 */}
           {!asleep && s.billing === 'sdk' && face === 'close' && <SdkFace s={s} live={reader} />}{/* P363: 터미널 대신 대화 보기와 입력칸 */}

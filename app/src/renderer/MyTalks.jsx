@@ -24,7 +24,7 @@ import { roleName, roleOf } from './lib/crew-strip.js';
 import { withGuests, guestChain, setGuest, hostOf, guestLayout } from './lib/talk-guests.js'; // 손님 칸: 하위 줄을 누르면 부모의 칸 오른쪽에
 import { markSlide, playSlide, endSlide } from './pane-slide.js';
 import { PaneQueue } from './DeliveryQueue.jsx';
-import { canRead, canStop, isAsking, thinking } from './lib/read-view.js';
+import { canRead, canStop, isAsking, thinking, paneTermActive, sleepPaneSwitch } from './lib/read-view.js';
 import { kindOf, shownKind, logoFor } from './lib/kinds.js';
 import { newDraftGate, noteEdit, enterSend, sendMark, leaveSend, sendKey } from './lib/draft-send.js';
 import { steerBlock, steerFellBack } from './lib/steer.js';
@@ -441,12 +441,19 @@ function TalkMenu({ s, st, host = null, acts, onClose }) {
     return () => { window.removeEventListener('mousedown', down, true); window.removeEventListener('keydown', key, true); };
   }, [onClose]);
   const item = (action, label, fn, cls = '') => <button type="button" role="menuitem" className={cls} data-action={action} onClick={() => { onClose(); fn(); }}>{label}</button>;
-  const awake = s.state !== 'sleeping', toCanvas = () => { setTalksOpen(false); setTimeout(() => { const st = getState(); if (st.navigateTo) st.navigateTo(id, { viewOnly: true }); }, 60); };
+  const awake = s.state !== 'sleeping', termOn = paneTermActive(s, term), toCanvas = () => { setTalksOpen(false); setTimeout(() => { const st = getState(); if (st.navigateTo) st.navigateTo(id, { viewOnly: true }); }, 60); };
+  const toggleFace = () => {
+    const act = sleepPaneSwitch(s, term);
+    if (act.mode === 'flip') flipPane(id);
+    else if (act.mode === 'read') readPane(id);
+    else setTalkTerm(id, 'keep');
+    if (act.shouldWake) wakeSession(id).then((r) => { if (!r) readPane(id); });
+  };
   return (
     <div className="mt-menu mt-tk-menu" role="menu" ref={box} data-role="talk-menu" onPointerDown={(e) => e.stopPropagation()}>
       {st.k === 'done' || (st.why === 'error' && s.failedAt) ? item('talk-ok-menu', t('talks.menu.ok'), () => settle(id)) : null}
       {canStop(s) ? item('talk-stop-menu', t('talks.menu.stop'), () => stopTurn(s)) : null}
-      {awake && canRead(s) ? item('talk-face', t(term ? 'talks.menu.read' : 'talks.menu.term'), () => flipPane(id)) : null}
+      {canRead(s) ? item('talk-face', t(termOn ? 'talks.menu.read' : 'talks.menu.term'), toggleFace) : null}
       {!awake && !s.waking ? item('talk-wake', t('talks.menu.wake'), () => wakeSession(id)) : null}
       {item('talk-canvas', t('talks.menu.canvas'), toCanvas)}
       {host ? item('talk-guest-close-menu', t('talks.guest.close'), () => acts.closeGuest(host.sessionId)) : item('talk-out', t('talks.menu.out'), () => star(id, false), 'out')}
@@ -464,6 +471,7 @@ const Pane = memo(function Pane({ x, y, s, st, card, more, wk, live, shown, away
       <header className="mt-tk-ph">
         {host ? <><RoleIcon s={s} /><span className="hs">@{host.name} ›</span><b className="nm">@{s.name}</b><span className="pj" data-role="talk-guest-note">{gone ? t('talks.guest.gone') : ''}</span></> : <><Logo s={s} /><b className="nm">{s.name}</b><span className="pj">{wsName(s.workspaceKey)}</span></>}<Workers w={wk} />{st.k === 'bg' ? <span className="mt-tk-bg" data-role="talk-bg" title={bgTip(st, t)}><i className="mt-tk-dot bg" /><span>{t('talks.st.bg')}</span></span> : termShown(s, term) ? <BgBadge s={s} t={t} /> : null}
         {st.k === 'done' ? <button type="button" className="mt-tk-ok" data-action="talk-ok" title={t('talks.okTitle')} onClick={() => settle(id)}><span className="w">{t('talks.st.done')}</span><b>{t('talks.ok')}</b></button> : null}
+        {s.state === 'sleeping' && reads(s) ? <button type="button" className="mt-tk-wake" data-action="talk-wake" disabled={!!s.waking} title={t('talks.wakeTitle')} onClick={() => wakeSession(id)}><Icon name="moon" /><span>{t(s.waking ? 'read.waking' : 'talks.menu.wake')}</span></button> : null}
         {host && !gone ? <button type="button" className="mt-tk-card" data-action="talk-guest-canvas" title={t('talks.menu.canvas')} aria-label={t('talks.menu.canvas')} onClick={() => toCard(id)}><Icon name="spot" /><span>{t('talks.menu.canvas')}</span></button> : null}
         <button type="button" className="mt-tk-more" data-action="talk-menu" aria-label={t('talks.more')} title={t('talks.more')} onClick={(e) => { e.stopPropagation(); setMenu((v) => !v); }}><Icon name="more" /></button>
         {host ? <button type="button" className="mt-tk-more" data-action="talk-guest-close" aria-label={t('talks.guest.close')} title={t('talks.guest.closeTitle')} onClick={() => acts.closeGuest(host.sessionId)}><Icon name="x" /></button> : null}

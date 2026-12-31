@@ -9,6 +9,22 @@ export const canRead = (s) => !!s && READ_KINDS.includes(s.kind || 'claude') && 
 // once: "터미널에서 답하기"로 답하는 동안만 터미널로 연 카드들(store.termOnce). 질문이 사라지면 읽기로 돌아온다(ReadView.jsx useReadAgain)
 export const faceOf = (settings) => (settings && settings.cardFace === 'read' ? 'read' : 'term');
 export const isReading = (s, settings, once = null) => faceOf(settings) === 'read' && canRead(s) && s.state !== 'sleeping' && !(once && once.has(s.sessionId));
+// 내 대화(PC)에서 잠든 세션은 전역 터미널 스위치('all')로 자동 깨우지 않고, 개별 칸에서 터미널 전환('keep'|'ask')을 눌렀을 때만 터미널 대상으로 본다
+export const paneTermActive = (s, term) => (s && s.state === 'sleeping' ? term === 'keep' || term === 'ask' : !!term);
+export function sleepPaneSwitch(s, term) {
+  const asleep = !!s && s.state === 'sleeping';
+  if (!asleep) return { toTerm: !term, mode: 'flip', shouldWake: false };
+  const active = paneTermActive(s, term);
+  return active ? { toTerm: false, mode: 'read', shouldWake: false } : { toTerm: true, mode: 'keep', shouldWake: !s.waking };
+}
+// 휴대폰 내 대화: 잠든 세션도 읽기 가능하면 스위치(읽기|터미널)를 보인다(끝난 세션만 제외)
+export const canSwitchMobileTalk = (s) => !!s && canRead(s) && s.state !== 'exited';
+// 캔버스 잠든 카드의 개별 스위치: 읽기는 그 카드만 깨우지 않고 읽기 화면으로, 터미널은 그 카드만 깨운다(전역 스위치는 잠든 카드를 깨우지 않는다)
+export function sleepCardFaceAction(s, toRead, globalRead) {
+  if (!s || s.state !== 'sleeping') return null;
+  if (toRead) return { sleepRead: true, switchGlobalTerm: false, shouldWake: false };
+  return { sleepRead: false, switchGlobalTerm: !!globalRead, shouldWake: !s.waking };
+}
 // 어디에 그리나: 답이 필요하면 맨 아래 노란 줄('foot'), 일하는 중·오류·끝난 세션·백그라운드 일은 대화 끝('tail'), 그냥 끝났거나 쉬면 그리지 않는다(null)
 export const rowPlace = (x) => (x.k === 'ask' ? 'foot' : x.k === 'work' || x.k === 'err' || x.k === 'end' || x.bg ? 'tail' : null);
 // 멈추기 단추(session.stopTurn). 일하는 동안만 보인다. 종류는 판의 STOP_KINDS(backend/src/stop-turn.mjs)와 같다: 일하는 동안 Esc 한 번이 턴을 멈추는 것. SDK 세션은 제 단추가 있다

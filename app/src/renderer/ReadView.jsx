@@ -13,7 +13,7 @@ import { useStore, setTermOnce } from './store.js';
 import { Markdown, TextPiece, HrefPiece } from './Markdown.jsx';
 import { PathBases, PathText, PathLink, PathHref, FileRef } from './PathText.jsx';
 import { kindOf, logoFor, shownKind } from './lib/kinds.js';
-import { statusOf, modelLine, sentKey } from './lib/read-status.js';
+import { statusOf, modelLine, sentKey, modelTitle, compactStatusLabel } from './lib/read-status.js';
 import { buildItems, inputHead, resultHead } from './lib/sdk-face.js';
 import { useStop } from './use-stop.js';
 import { toolLine, itemKey, itemSig, visibleItems, isLong, mergeRead, emptyRead, nowRow, durText, stepMarks, dropAsked, isAsking, thinking, rowPlace, baseName, atEnd, canStop, pendItems, joinPend } from './lib/read-view.js';
@@ -197,18 +197,21 @@ function StatusBar({ s, v, phone = false }) {
   const perm = p ? <span className="perm" data-role="read-perm" data-perm={p.id} title={`${t('settings.permissionMode')}: ${p.raw}\n${t(`read.permHint.${p.id}`)}`}><Ic k={PATHS[p.id] ? p.id : 'ask'} /><b>{t(`read.perm.${p.id}`)}</b><small>{p.raw}</small></span> : null;
   const branch = g && g.branch ? <span className="git" data-role="read-git" title={g.branch}><Ic k="branch" /><b>{g.branch}</b>{g.worktree ? <i className="wt">{t('read.worktree')}</i> : null}<i className={g.changed ? 'chg' : 'cln'}>{g.changed ? t('read.changed', { n: g.changed }) : t('read.clean')}</i></span> : null;
   const cost = x.cost ? <span className="cost" data-role="read-cost" data-billed={x.billed ? '1' : '0'} title={t(x.billed ? 'read.cost' : 'read.costEquivHint')}>{x.billed ? x.cost : <><i className="eq">{t('read.costEquiv')}</i> {x.cost}</>}</span> : null;
-  // 휴대폰: 늘 한 줄(권한 방식, 맥락, 모르면 폴더). 줄을 누르면 나머지가 그 위로 펼쳐진다
+  // 휴대폰·좁은 칸(slim): 늘 한 줄(권한 방식, 모델, 맥락, 모르면 폴더). 줄을 누르면 나머지가 그 위로 펼쳐진다
   if (phone) {
     const ctx = x.meters.find((m) => m.k === 'ctx' && m.pct != null), rest = x.meters.filter((m) => m !== ctx);
+    const model = x.model ? <span className="mdl" data-role="read-model" title={modelTitle(x)}><b>{x.model}</b>{x.effort ? <small>{x.effort}</small> : null}</span> : null;
+    const label = compactStatusLabel({ perm: p, model: x.model, effort: x.effort, ctx, dir: baseName(dir), open }, t);
     return (
       <div className="rv-bar one" data-role="read-status" data-open={open ? '1' : '0'}>
         {open ? <div className="more" data-role="read-bar-more">
+          {model ? <div className="g">{model}</div> : null}
           {dir ? <div className="g"><span className="dir" data-role="read-dir"><Ic k="folder" /><span className="nm">{parent && !/^[A-Za-z]:$/.test(parent) ? <em>{parent} / </em> : null}{baseName(dir)}</span></span></div> : null}
           {branch ? <div className="g">{branch}</div> : null}
           {rest.length || x.cost || x.extra.length ? <div className="g">{rest.map((m) => <Meter key={m.k} m={m} />)}{cost}{x.extra.map((c, n) => <span key={n} className="ex">{c}</span>)}</div> : null}
         </div> : null}
-        <button type="button" className="line" data-action="read-bar" aria-expanded={open} aria-label={[p ? t(`read.perm.${p.id}`) : null, ctx ? `${t('read.context')} ${Math.round(ctx.pct)}%` : baseName(dir), t(open ? 'read.barLess' : 'read.barMore')].filter(Boolean).join(', ')} onClick={() => setOpen((o) => !o)}>
-          {perm}{ctx ? <Meter m={ctx} /> : dir ? <span className="dir"><Ic k="folder" /><span className="nm">{baseName(dir)}</span></span> : null}
+        <button type="button" className="line" data-action="read-bar" aria-expanded={open} aria-label={label} onClick={() => setOpen((o) => !o)}>
+          {perm}{model}{ctx ? <Meter m={ctx} /> : dir ? <span className="dir"><Ic k="folder" /><span className="nm">{baseName(dir)}</span></span> : null}
           <span className="up"><Ic k="chev" /></span>
         </button>
       </div>
@@ -414,5 +417,5 @@ export function useReadAgain(s) {
 export function FaceSwitch({ on, onPick, className = '', title }) {
   const t = useT();
   const cell = (v, label) => <button type="button" className={on === v ? 'on' : ''} data-action={v ? 'face-read' : 'face-term'} aria-pressed={on === v} onMouseDown={stop} onDoubleClick={stop} onClick={(e) => { stop(e); if (on !== v) onPick(v); }}>{label}</button>;
-  return <span className={`rv-seg nodrag ${className}`} role="group" title={title} aria-label={t('read.switch')} data-role="face-switch" data-on={on ? 'read' : 'term'}>{cell(true, t('read.read'))}{cell(false, t('read.terminal'))}</span>;
+  return <span className={`rv-seg nodrag ${className}`} role="group" title={title} aria-label={t('read.switch')} data-role="face-switch" data-on={on === true ? 'read' : on === false ? 'term' : 'none'}>{cell(true, t('read.read'))}{cell(false, t('read.terminal'))}</span>;
 }

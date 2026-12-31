@@ -92,3 +92,10 @@ export function statusOf(s, info, line, usage, now = Date.now()) {
 
 // 보낸 글이 받는 쪽에 들어갔는가 → 문구 열쇠 | null(모른다)
 export const sentKey = (st) => (!st ? null : st === 'queued' ? 'read.sentQueued' : st === 'sending' ? 'read.sentSending' : st === 'sent' || st === 'confirmed' ? 'read.sentDone' : st === 'cancelled' ? 'read.sentCancelled' : st === 'failed' ? 'read.sentFailed' : null);
+
+// 축소 상태바(phone/slim)의 모델 도움말과 접근성 이름
+export const modelTitle = (x) => (!x || !x.model ? '' : x.effort ? `${x.model} (${x.effort})` : x.model);
+export function compactStatusLabel({ perm, model, effort, ctx, dir, open }, t) {
+  const m = model ? (effort ? `${model} ${effort}` : model) : null;
+  return [perm ? t(`read.perm.${perm.id}`) : null, m, ctx ? `${t('read.context')} ${Math.round(ctx.pct)}%` : dir || null, t(open ? 'read.barLess' : 'read.barMore')].filter(Boolean).join(', ');
+}
