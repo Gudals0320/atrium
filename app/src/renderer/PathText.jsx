@@ -6,6 +6,7 @@ import { canPaths, statPaths, homeOf, openPath } from './term-links.js';
 import { findPaths, absCandidates } from './lib/paths.js';
 import { findUrls } from './lib/links.js';
 import { openLink } from './open-link.js';
+import { docKindOf } from './lib/doc-viewer.js';
 import { useT } from './lib/i18n.js';
 
 const MAX_TEXT = 20000, MAX_TRIES = 200;
@@ -16,10 +17,11 @@ const openers = (go) => ({
   onMouseDown: (e) => { e.stopPropagation(); if (e.button === 1) e.preventDefault(); }, // 가운데 누르기의 자동 스크롤·판 끌기를 막는다
   onKeyDown: (e) => { if (e.key === 'Enter') press(e, 'open', go); },
 });
-// 절대 경로를 이미 아는 것(폴더 칸, 도구 줄의 파일)
+// 절대 경로를 이미 아는 것(폴더 칸, 도구 줄의 파일). 원격 웹·휴대폰에서는 전달 문서(docKindOf)만 링크로 건다
 export function PathLink({ path, children, className = '' }) {
   const t = useT();
-  if (!canPaths() || !path) return <span className={className}>{children}</span>;
+  const isWebClient = typeof window !== 'undefined' && !!window.mt && !!window.mt.web;
+  if (!canPaths() || !path || (isWebClient && !docKindOf(path))) return <span className={className}>{children}</span>;
   return <a role="link" tabIndex={0} className={`rv-path nodrag ${className}`} data-role="read-path" data-path={path} title={`${path}\n${t('read.pathHint')}`} {...openers((how) => openPath(path, how))}>{children}</a>;
 }
 // 적힌 경로 → 있는 절대 경로 | null(기록에 적힌 글 그대로라 상대 경로일 수 있다). 모르는 동안도 null

@@ -3330,6 +3330,13 @@ export default {
     failed: '열지 못했습니다({name}).',
     remote: '원격 기계의 파일이라 이 PC에서 열 수 없습니다.', // k13
   },
+  docViewer: {
+    newTab: '새 탭',
+    download: '다운로드',
+    close: '닫기',
+    loading: '불러오는 중…',
+    failed: '문서를 열지 못했습니다({error}).',
+  },
   // P397: 판 예약(Schedules.jsx, 휴대폰 세션 화면)과 로그인 때 켜기(설정 › 일반)
   sched: {
     title: '예약',

@@ -142,6 +142,9 @@ html.mt-kb-open .mt-mp-input { padding-bottom: 8px; }
 .mt-mp-round { flex: none; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--panel-line-2); background: var(--panel-2); color: var(--dim); padding: 0; }
 .mt-mp-round.on { background: var(--st-working); border-color: transparent; color: var(--accent-ink); }
 .mt-mp-round.send { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
+.mt-mp-round.send.stop { background: color-mix(in srgb, var(--bad) 24%, var(--panel-2)); border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
+.mt-mp-round.send.stop .sq { width: 13px; height: 13px; border-radius: 3px; background: var(--bad); display: block; }
+.mt-mp-round.send.stop[data-k="busy"] { opacity: .55; }
 .mt-mp-round:disabled { filter: grayscale(1) brightness(.6); }
 .mt-mp-note { flex: none; margin: 0 calc(env(safe-area-inset-right) + 8px) 0 calc(env(safe-area-inset-left) + 8px); padding: 5px 10px; border-radius: 9px; background: var(--panel-3); color: var(--text-2); font-size: 0.7813rem; }
 /* 대기 글 줄: grid 칸이 긴 글(줄바꿈 없음)의 폭만큼 늘지 않게 minmax(0, 1fr). 그래야 글이 줄임표로 줄고 바로 보내기·취소가 늘 화면 안에 있다 */

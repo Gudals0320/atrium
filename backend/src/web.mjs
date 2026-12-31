@@ -27,6 +27,7 @@ import { Pusher } from './web-push.mjs'; // P88: 웹 푸시
 import { ACTIVE_MS } from './multiclient.mjs';
 import { UPDATE_REPO } from './update.mjs';
 import { UPLOAD_MAX_BYTES, uploadPath, cleanupUploads, uploadDirOf } from './uploads.mjs'; // P162: 업로드 자리와 정리(데스크톱 창 main과 같이 쓴다)
+import { inspectWebFile, statWebFiles, serveWebFile } from './web-files.mjs'; // 원격 웹·휴대폰 전달 문서 바로 보기
 
 export const PAIR_CODE_TTL_MS = 5 * 60_000;
 export const PAIR_REQUEST_TTL_MS = 2 * 60_000;
@@ -362,8 +363,8 @@ export function listDirs(p, { max = LIST_MAX } = {}) {
 export class WebServer {
   // api: ApiServer(clients, dropWhere), boot: () => 웹 창의 시작 값(프로필 등)
   // P49: tailscale(TailscaleWatch)가 있으면 이 PC의 Tailscale 이름을 Host 허용 목록에 저절로 넣고 로그인 사용자를 제한한다. settings()는 판 설정(remoteSameUser, remoteAllowedLogins)
-  constructor({ cfg, store, api, log = () => {}, recentDirs = () => [], now = Date.now, tailscale = null, settings = () => ({}), wsName = () => null, pushTransport = undefined }) {
-    this.cfg = cfg; this.api = api; this.log = log; this.recentDirs = recentDirs; this.now = now; this.tailscale = tailscale; this.settings = settings;
+  constructor({ cfg, store, api, log = () => {}, recentDirs = () => [], allowedDirs = null, now = Date.now, tailscale = null, settings = () => ({}), wsName = () => null, pushTransport = undefined }) {
+    this.cfg = cfg; this.api = api; this.log = log; this.recentDirs = recentDirs; this.allowedDirs = allowedDirs; this.now = now; this.tailscale = tailscale; this.settings = settings;
     this.baseHosts = allowedHosts(cfg.port);
     this.devices = new Devices({ store, now });
     // P56: 패스키와 세션. 수명은 판 설정(remoteSessionHours, remoteIdleMinutes). 연결이 열린 세션은 끊긴 시간을 세지 않는다
@@ -667,8 +668,11 @@ export class WebServer {
     const send = (status, obj, extra = {}) => { if (res.headersSent) return; res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...SECURITY_HEADERS, ...extra }); res.end(JSON.stringify(obj)); };
     // P59: Tailscale 기기 확인의 까닭(other_node 등, 비밀 아님)은 웹 화면이 짝 맺기 화면에 보이도록 싣는다
     const fail = (e) => send(e.status || 400, { error: { code: e.code || 'error', message: e.message, ...(e.retryAfterMs ? { retryAfterMs: e.retryAfterMs } : {}), ...(e.code === 'tailscale_node' && e.reason ? { reason: e.reason } : {}), ...(typeof e.passkey === 'boolean' ? { passkey: e.passkey } : {}) } }, e.retryAfterMs ? { 'retry-after': String(Math.ceil(e.retryAfterMs / 1000)) } : {});
-    // 브라우저에서 온 요청은 같은 출처여야 한다(다른 사이트가 짝 맺기를 시도하거나 올리지 못하게)
-    if (req.headers.origin != null ? !originOk(req, this.hosts) : req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') { this.note('deny', req, { reason: 'origin' }); fail(apiErr('bad_origin', 'cross-origin request', 403)); return true; }
+    // 브라우저에서 온 요청은 같은 출처여야 한다(다른 사이트가 짝 맺기를 시도하거나 올리지 못하게).
+    // GET/HEAD /web/file은 새 탭으로 열거나 새로고침할 때 Sec-Fetch-Site: none이 올 수 있어 cross-site만 막는다
+    const fetchSite = req.headers['sec-fetch-site'];
+    const navFileOk = p === '/web/file' && (req.method === 'GET' || req.method === 'HEAD') && fetchSite === 'none';
+    if (req.headers.origin != null ? !originOk(req, this.hosts) : fetchSite && fetchSite !== 'same-origin' && !navFileOk) { this.note('deny', req, { reason: 'origin' }); fail(apiErr('bad_origin', 'cross-origin request', 403)); return true; }
     // P49: Tailscale로 온 요청은 이 PC의 Tailscale 사용자(또는 허용 목록)만 짝 맺고 쓴다
     const lg = loginAllowed(req, this.policy());
     if (!lg.ok) { this.note('deny', req, { reason: `login_${lg.reason}` }); fail(apiErr('tailscale_user', lg.reason === 'no_login' ? 'this Tailscale device has no user login (tagged device or funnel)' : 'this Tailscale user is not allowed on this board', 403)); return true; }
@@ -770,10 +774,26 @@ export class WebServer {
           return send(200, { ok: true }, { 'set-cookie': clearCookies(this.cfg.port) });
         }
         if (p === '/web/upload' && req.method === 'POST') { await device(); return this.upload(req, url, send, fail); }
+        if (p === '/web/file-stat' && req.method === 'POST') {
+          await device();
+          const b = await body(64 * 1024);
+          return send(200, { kinds: statWebFiles(b && b.paths, this.fileRoots()), home: os.homedir() });
+        }
+        if (p === '/web/file' && (req.method === 'GET' || req.method === 'HEAD')) {
+          await device();
+          const raw = url.searchParams.get('path') || '';
+          const r = inspectWebFile(raw, this.fileRoots());
+          if (!r.ok) throw apiErr(r.code, r.code, r.status);
+          return serveWebFile(req, res, { ...r, download: url.searchParams.get('download') === '1' });
+        }
         return send(404, { error: { code: 'not_found', message: p } });
       } catch (e) { this.note(ev, null, { ...meta, reason: this.reasonOf(e) }); fail(e); }
     })();
     return true;
+  }
+  fileRoots() {
+    const dirs = typeof this.allowedDirs === 'function' ? this.allowedDirs() : this.recentDirs();
+    return [...(Array.isArray(dirs) ? dirs : []), this.uploadDir].filter(Boolean);
   }
   upload(req, url, send, fail) {
     const len = Number(req.headers['content-length'] || 0);

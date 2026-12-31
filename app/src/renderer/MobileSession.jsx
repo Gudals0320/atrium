@@ -26,12 +26,13 @@ import { steerBlock, steerOffText } from './lib/steer.js';
 import { useSessionMute, MuteIconButton, BellIcon } from './PhonePush.jsx';
 import { ReadView, FaceSwitch, useReadAgain } from './ReadView.jsx'; // 읽기 화면
 import { canRead, readPhoneFace, savePhoneFace } from './lib/read-view.js';
+import { useStop } from './use-stop.js';
 import { useVoice, VoiceButton, VoiceInterim } from './Voice.jsx';
 import { markInteracted, enterSession } from './touch.js';
 import { setDraftSource, takeSavedDraft } from './shell-update.js';
 import { sendKey, newDraftGate, noteEdit, enterSend, sendMark, leaveSend } from './lib/draft-send.js'; // 감사 창 03·16
 import { activeCards } from './lib/decisions.js';
-import { talkCard, talkState } from './lib/my-talks.js';
+import { talkCard, talkState, sendFace } from './lib/my-talks.js';
 import { TodoCard } from './MobileApp.jsx'; // P357: 할 일 카드(홈과 같은 카드)
 import { byKey } from './lib/schedules.js'; // P397: 판 예약 목록
 import { schedItem, panelKeep, byWhen, whenOf, statusParts, headMark } from './lib/repeat-panel.js'; // P407: PC 패널과 같은 규칙
@@ -46,6 +47,7 @@ import { photoBlock, photosReady, withPaths, isBangText } from './lib/phone-phot
 
 const store = () => { try { return localStorage; } catch { return null; } };
 const DONE = new Set(['confirmed', 'unconfirmed', 'failed', 'cancelled']);
+const STOP_GUARD_MS = 600;
 const I = {
   chev: 'm6 9 6 6 6-6', chevUp: 'm6 15 6-6 6 6', back: 'm15 18-6-6 6-6', right: 'm9 18 6-6-6-6', left: 'm15 18-6-6 6-6', bolt: 'M13 2 4 14h7l-1 8 9-12h-7z', up: 'M12 19V5M5 12l7-7 7 7',
   star: 'm12 4 2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z',
@@ -240,7 +242,7 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
       <div className={'mt-ms-termarea' + (reading ? ' reading' : '')} data-role="mp-termview" data-face={reading ? 'read' : 'term'}>
         {info && <SessionInfo s={s} sub={sub} t={t} onClose={() => setInfo(false)} mute={s.kind !== 'shell' ? mute : null} scheds={scheds} />}
         {live && <TermPane s={s} scale={scale} direct={direct} onDirectEnd={() => setDirect(false)} />}
-        {reading && <ReadView s={s} className="phone" float={over} error={detail && detail.error} onTerminal={() => { setTermOnce(id, true); setDirect(false); setOverOpen(false); }} onText={() => { setPageKey('ask'); setOverOpen(true); }} />}
+        {reading && <ReadView s={s} className="phone" stopHere={false} float={over} error={detail && detail.error} onTerminal={() => { setTermOnce(id, true); setDirect(false); setOverOpen(false); }} onText={() => { setPageKey('ask'); setOverOpen(true); }} />}
         {!reading && s.state === 'sleeping' && <div className="mt-mp-cover mt-ms-cover" data-role="mp-asleep"><p>{t('phone.asleep')}</p><button type="button" className="mt-mp-btn pri" data-action="mp-wake" onClick={() => call('session.wake', { session: id }).catch((e) => toast(errText(e), 'error'))}>{s.waking ? t('phone.waking') : t('phone.wake')}</button><LastText detail={detail} t={t} /></div>}
         {!reading && s.state === 'exited' && <div className="mt-mp-cover mt-ms-cover"><p>{t('phone.exited')}</p><LastText detail={detail} t={t} /></div>}
         {!reading && over}
@@ -438,7 +440,14 @@ export function InputRow({ s, text, setText, gate, from, hint, onSent, off = nul
   }
   const now = useNow(5000);
   const d = note && note.deliveryId ? deliveries.get(note.deliveryId) : null;
-  const noteText = note && now - note.at < 20000 ? (d ? deliveryText(d) : note.text || null) : null;
+  const halt = useStop(s);
+  const face = sendFace({ canStop: halt.on && !off && s.kind !== 'shell', text, voice: voice.active || photos.length > 0, busy });
+  const turned = useRef({ at: 0, down: false }), turnAt = (s.turn && s.turn.startedAt) || 0;
+  useLayoutEffect(() => { turned.current = { at: Date.now(), down: false }; }, [face, turnAt]);
+  const settled = () => Date.now() - turned.current.at > STOP_GUARD_MS;
+  const pressStop = (e) => { if (e.detail ? turned.current.down : settled()) halt.go(); };
+  const haltNote = halt.note || (halt.k === 'busy' && face === 'send') ? t(`read.stop.${halt.note || 'busy'}`) : null;
+  const noteText = haltNote || (note && now - note.at < 20000 ? (d ? deliveryText(d) : note.text || null) : null);
   return (
     <>
       {noteText && !voice.active && <div className="mt-mp-note" data-role="mp-note">{noteText}</div>}
@@ -448,12 +457,14 @@ export function InputRow({ s, text, setText, gate, from, hint, onSent, off = nul
         <VoiceButton voice={voice} className="mt-mp-round mt-ph-voice" />
         <PhotoButton s={s} />
         <textarea ref={taRef} rows={1} value={text} data-field="mp-text" enterKeyHint="enter" autoCapitalize="off" autoCorrect="off" spellCheck={false}
-          placeholder={s.kind === 'shell' ? t('phone.inputShell') : steer && !why ? t('cmdHead.phoneSteerOn') : hint || t('phone.inputAgent')}
+          placeholder={halt.k === 'busy' ? t('read.stop.busy') : s.kind === 'shell' ? t('phone.inputShell') : steer && !why ? t('cmdHead.phoneSteerOn') : hint || t('phone.inputAgent')}
           onChange={(e) => { noteEdit(gate); setText(e.target.value); grow(e.target); }}
           onKeyDown={(e) => { const k = sendKey(e.nativeEvent, { mode: 'ctrl' }); if (k) { e.preventDefault(); if (k === 'send') send(); } }} /* 감사 창 16: 한글 조합 중 Ctrl+Enter는 보내지 않는다 */ />
         {/* P379: 스티어링을 받지 않는 세션(자체 오케스트레이션 등)이면 단추를 흐리게 두고, 누르면 켜지 않고 "일이 끝난 뒤 들어간다"를 짧게 보인다. 보내기는 대기열 그대로 */}
         {s.kind !== 'shell' && <button type="button" className={'mt-mp-round mt-mp-steer' + (steer && !why ? ' on' : '')} data-action="mp-steer" aria-pressed={steer && !why} aria-disabled={why ? true : undefined} data-off={why || undefined} aria-label={t('cmdSteer.label')} title={why ? steerOffText(t, why) : t('cmdSteer.phoneTitle')} onPointerDown={(e) => e.preventDefault()} onClick={() => { if (why) toast(steerOffText(t, why)); else setSteer((v) => !v); }}><Ic d={I.bolt} /></button>}
-        <button type="submit" className="mt-mp-round send" data-action="mp-send" disabled={busy || (!text.trim() && !voice.active && !photos.length)} aria-label={t('phone.send')}><Ic d={I.up} /></button>
+        {face === 'stop'
+          ? <button type="button" className="mt-mp-round send stop" data-action="mp-stop" data-k={halt.k} aria-disabled={halt.k === 'busy' ? true : undefined} aria-label={t(halt.k === 'busy' ? 'read.stop.busy' : 'read.stop.do')} onPointerDown={() => { turned.current.down = settled(); }} onClick={pressStop}><i className="sq" aria-hidden="true" /></button>
+          : <button type="submit" className="mt-mp-round send" data-action="mp-send" disabled={busy || (!text.trim() && !voice.active && !photos.length)} aria-label={t('phone.send')}><Ic d={I.up} /></button>}
       </form>
     </>
   );
