@@ -25,7 +25,7 @@ import { api } from './api.js';
 import { useStore, getState, takePendingInput, pendingFor } from './store.js';
 import { lateFocusOk } from './lib/late-focus.js';
 import { earlyInput } from './lib/term-early.js'; // P358: 휴대폰 페이지에서 붙기 전에 친 글
-import { wrapPaste, wheelToSgr, wheelSteps, shellWheelLines, sgrWheel, wheelAction, setsMouseMode, filterMouse, REPORT_BUDGET, keyAction, frameBytes, unscalePoint, clearsSelection, copyText, copyOnRelease, REDRAW_PREFIX, joinBytes } from './lib/term-input.js';
+import { wrapPaste, wheelToSgr, wheelSteps, shellWheelLines, sgrWheel, wheelAction, setsMouseMode, filterMouse, filterTermReply, REPORT_BUDGET, keyAction, frameBytes, unscalePoint, clearsSelection, copyText, copyOnRelease, REDRAW_PREFIX, joinBytes } from './lib/term-input.js';
 import { copyPayload, wantsRaw } from './lib/term-table.js';
 import { findShift, bigChange, historyAbove, scrollUpSeq, serializeScreen, stripAnsi, cellAt, shellFrameAction } from './lib/term-select.js';
 import { TermSelection } from './term-selection.js';
@@ -253,7 +253,18 @@ export function TerminalView({ sessionId, width, height, onActivate, onInput, fo
     // P126: 프레임에 마우스 모드(DECSET·DECRST)가 한 번이라도 오면 이 터미널은 모드를 아는 것으로 본다(hc 판은 전체 프레임마다 모드를 다시 적는다).
     // 처리기는 false를 돌려 xterm이 모드를 그대로 바꾸게 한다
     st.modesKnown = false;
-    const modeHooks = ['h', 'l'].map((final) => term.parser.registerCsiHandler({ prefix: '?', final }, (params) => { if (!st.modesKnown && setsMouseMode(params)) st.modesKnown = true; return false; }));
+    const modeHooks = [
+      ...['h', 'l'].map((final) => term.parser.registerCsiHandler({ prefix: '?', final }, (params) => { if (!st.modesKnown && setsMouseMode(params)) st.modesKnown = true; return false; })),
+      // hc가 가상 터미널을 쥐고 있으므로 브라우저 xterm이 프레임의 질의(DECRQM ?2026, DA, DSR, 크기·색상 질의)에 자동 응답을 쏘지 않게 막는다(AGY 입력 칸 `26$y` 오염 방지)
+      term.parser.registerCsiHandler({ prefix: '?', intermediates: '$', final: 'p' }, () => true),
+      term.parser.registerCsiHandler({ intermediates: '$', final: 'p' }, () => true),
+      term.parser.registerCsiHandler({ final: 'c' }, () => true),
+      term.parser.registerCsiHandler({ prefix: '>', final: 'c' }, () => true),
+      term.parser.registerCsiHandler({ final: 'n' }, () => true),
+      term.parser.registerCsiHandler({ prefix: '?', final: 'n' }, () => true),
+      term.parser.registerCsiHandler({ final: 't' }, (params) => { const n = Number(params[0]); return n === 14 || n === 16 || n === 18; }),
+      ...[10, 11, 12].map((id) => term.parser.registerOscHandler(id, (d) => d === '?')),
+    ];
     // P135: 첫 프레임이 오기 전(새로 붙는 중)과 다시 붙어 첫 full 프레임을 기다리는 동안은 휠을 보내지 않는다
     const wheelMode = () => wheelAction({ modesKnown: st.modesKnown, mouseTrackingMode: term.modes.mouseTrackingMode, framed: !!st.wrote && !st.again });
     // P135: 마우스 보고는 프로그램이 다시 그리기 전까지 REPORT_BUDGET바이트만 보낸다(콘솔 호스트가 멈춘 동안 쌓여 보고가 글로 깨지지 않게). 프레임이 오면 다시 센다
@@ -298,7 +309,7 @@ export function TerminalView({ sessionId, width, height, onActivate, onInput, fo
     term._mtSel = sel; // 시험이 선택 기록(trace)을 읽는다
     term.hasSelection = () => sel.has();
     term.getSelection = () => sel.text();
-    term.onData((d) => { if (clearsSelection('input', { hasSelection: sel.has() })) sel.clear('input'); sendMouse(d, 'xterm'); }); // P135: 단추 없는 움직임 보고는 빼고, 마우스 보고는 상한까지
+    term.onData((d) => { const clean = filterTermReply(d); if (!clean) return; if (clearsSelection('input', { hasSelection: sel.has() })) sel.clear('input'); sendMouse(clean, 'xterm'); }); // P135: 단추 없는 움직임 보고·xterm 자동 응답은 빼고, 마우스 보고는 상한까지
     term.attachCustomKeyEventHandler((e) => {
       const a = keyAction(e, sel.has());
       if (a === 'block-ctrl-g') { e.preventDefault(); flash('terminal.ctrlG'); return false; }

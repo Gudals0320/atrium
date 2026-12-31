@@ -1,7 +1,7 @@
 // P135 창 단위 시험: 다시 붙은 직후·첫 프레임 전의 휠, 마우스 보고 거르기(lib/term-input.js wheelAction, filterMouse)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { wheelAction, filterMouse, wheelToSgr, REPORT_BUDGET } from '../src/renderer/lib/term-input.js';
+import { wheelAction, filterMouse, filterTermReply, wheelToSgr, REPORT_BUDGET } from '../src/renderer/lib/term-input.js';
 
 test('P135 첫 프레임 전(새로 붙는 중)과 다시 붙어 첫 full 프레임을 기다리는 동안은 휠을 삼킨다', () => {
   assert.equal(wheelAction({ modesKnown: false, mouseTrackingMode: 'none', framed: false }), 'swallow');
@@ -41,4 +41,18 @@ test('P135 프로그램이 그리기 전 보고는 REPORT_BUDGET바이트까지�
   const part = filterMouse(`x${five}y`, { room: one.length * 2 });
   assert.equal(part.held, 3);
   assert.ok(part.data.startsWith('x') && part.data.endsWith('y'));
+});
+
+test('xterm 자동 터미널 쿼리 응답(DECRPM ?2026 등)을 걸러내고 키보드 입력은 보존한다', () => {
+  // AGY Synchronized Output DECRQM 응답(\x1b[?2026;2$y)이 입력 칸에 26$y로 남는 문제 차단
+  assert.equal(filterTermReply('\x1b[?2026;2$y'), '');
+  assert.equal(filterTermReply('\x1b[?2026;1$y안녕\x1b[4;0$y'), '안녕');
+  // DA1/DA2, OSC 색상 응답, DCS DECRQSS, XTWINOPS 크기 보고
+  assert.equal(filterTermReply('\x1b[?1;2c\x1b[>0;276;0c'), '');
+  assert.equal(filterTermReply('\x1b]10;rgb:ffff/ffff/ffff\x1b\\\x1b]11;rgb:0000/0000/0000\x07'), '');
+  assert.equal(filterTermReply('\x1bP1$r0m\x1b\\'), '');
+  assert.equal(filterTermReply('\x1b[8;24;80t\x1b[6;16;8t'), '');
+  // 일반 키보드·방향키·Shift+Enter·초점 알림·마우스 보고는 건드리지 않는다
+  const keep = 'hello 한글\r\x1b[A\x1b[13;28;13;1;16;1_\x1b[I\x1b[<65;10;5M';
+  assert.equal(filterTermReply(keep), keep);
 });

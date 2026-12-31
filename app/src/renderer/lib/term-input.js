@@ -92,6 +92,17 @@ export function filterMouse(data, { room = Infinity } = {}) {
   return { data: out, bytes, hover, held };
 }
 
+// xterm.js가 서버 프레임의 터미널 질의(DECRQM ?2026 등)에 자동으로 뱉는 응답 시퀀스를 거른다.
+// hc가 이미 가상 터미널을 쥐고 PTY와 말하므로 브라우저 뷰어 xterm이 응답(\x1b[?2026;2$y 등)을
+// terminal.input으로 보내면 ConPTY/AGY가 앞부분을 잘라 먹고 입력 칸에 `26$y` 같은 찌꺼기가 남는다.
+// 키보드 입력(방향키·기능키·Shift+Enter·붙여넣기·초점 알림·마우스)과 겹치지 않는 응답만 뺀다.
+const TERM_REPLY_G = /\x1b\[\??\d+(?:;\d+)*\$y|\x1b\[[?>=]\d*(?:;\d+)*c|\x1b\]1[012];rgb:[^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP[01]\$r[^\x1b]*\x1b\\|\x1b\[[468];\d+;\d+t/g;
+export function filterTermReply(data) {
+  const s = String(data ?? '');
+  if (!s.includes('\x1b')) return s;
+  return s.replace(TERM_REPLY_G, '');
+}
+
 // P126: DECSET·DECRST(CSI ? … h|l)의 인자에 마우스 모드가 있는가. xterm 파서의 인자는 숫자이거나(하위 인자가 있으면) 숫자 배열이다
 export const MOUSE_MODES = [9, 1000, 1001, 1002, 1003, 1005, 1006, 1015, 1016];
 export function setsMouseMode(params) {

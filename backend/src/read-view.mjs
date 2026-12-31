@@ -276,14 +276,33 @@ const same = (a, b) => promptMatches(a, b) || squash(a) === squash(b);
 // seq: 그 글의 자리(줄:몇째 글). 글 하나 + 그 앞 전달들(새것부터) → { k, from?, via? }. used: 전달 → 맞춘 줄(seq). 짧은 글("계속")은 사람이 똑같이 칠 수 있어 넣은 지 얼마 안 됐고 다른 줄에 쓰이지 않은 전달만 맞춘다
 const SHORT = 40, NEAR_MS = 30 * 60000;
 const whenIn = (d) => d.sentAt || (d.status === 'queued' ? null : d.updatedAt || d.createdAt); // 터미널에 넣은 때
+// 보내기 시작한 때의 하한. hc terminal.send는 턴 시작을 기다린 뒤 끝나므로 d.sentAt이 기록 시각(m.at)보다
+// 몇 초 뒤일 수 있다(특히 AGY 첫 메시지). 다만 큐에서 오래 기다린 전달이 그사이 터미널에 친 같은 글을
+// 가로채지 않게 d.sentAt 기준 SEND_LAG_MS(30초) 이내의 [createdAt, sentAt] 구간만 허용한다.
+const SEND_LAG_MS = 30000;
+const whenStart = (d) => {
+  const w = whenIn(d);
+  if (w == null) return d.createdAt ?? null;
+  if (!d.sentAt) return w;
+  const lo = d.createdAt != null ? Math.max(d.createdAt, d.sentAt - SEND_LAG_MS) : d.sentAt - SEND_LAG_MS;
+  return Math.min(w, lo);
+};
 const ofOrigin = (d) => (d.origin === 'human' ? { k: 'human' } : d.origin === 'entry' ? { k: 'entry', via: d.via || null } : d.origin === 'agent' ? { k: 'session', from: d.fromSession || null } : { k: 'board' });
 // lone(넣은 때): 짧은 같은 글이 그 전달에 더 가까운 줄에는 없다
 function whoOf(text, rows, used, seq, at, lone = null) {
   const fits = rows.filter((x) => same(x.text, text)), own = fits.find((x) => used.get(x.deliveryId) === seq), free = (x) => !used.has(x.deliveryId);
-  const near = (x) => x.status !== 'queued' && (at == null || (at - Math.max(x.sentAt || 0, x.confirmedAt || 0, x.createdAt || 0) < NEAR_MS && (x.sentAt || 0) <= at + 5000 && !(lone && !lone(whenIn(x)))));
+  const near = (x) => x.status !== 'queued' && (at == null || (at - Math.max(x.sentAt || 0, x.confirmedAt || 0, x.createdAt || 0) < NEAR_MS && (whenStart(x) || 0) <= at + 5000 && !(lone && !lone(whenIn(x)))));
   // 같은 글을 두 번 보냈으면 그 줄과 가장 가까운 때 넣은 전달이 임자다(아직 줄에 서 있는 것은 맨 뒤)
-  const gap = (x) => { const w = whenIn(x); return w == null || at == null ? Infinity : Math.abs(at - w); };
-  const best = (l) => l.reduce((a, x) => (a && gap(a) <= gap(x) ? a : x), null);
+  const gap = (x) => { const lo = whenStart(x), hi = whenIn(x); if (lo == null || hi == null || at == null) return Infinity; return at < lo ? lo - at : at > hi ? at - hi : 0; };
+  const tie = (x) => { const w = whenIn(x); return w == null || at == null ? Infinity : Math.abs(at - w); };
+  const best = (l) => l.reduce((a, x) => {
+    if (!a) return x;
+    const ga = gap(a), gx = gap(x);
+    if (ga !== gx) return ga < gx ? a : x;
+    const ta = tie(a), tx = tie(x);
+    if (ta !== tx) return ta < tx ? a : x;
+    return (whenIn(a) ?? Infinity) <= (whenIn(x) ?? Infinity) ? a : x;
+  }, null);
   const d = own || (squash(text).length < SHORT && !startsAsBoardNotice(text) ? best(fits.filter((x) => free(x) && near(x))) : best(fits.filter(free)) || fits[0]);
   if (d) {
     const did = d.status === 'queued' || !(own || free(d)) ? null : d.deliveryId; // 줄에 서 있는 글은 아직 기록에 없고, 다른 줄의 임자인 전달은 이 줄의 것이 아니다
@@ -386,8 +405,8 @@ export class ReadView {
       for (const m of e.msgs) if (m.role === 'user' && m.at && m.at >= from) (this.partsOf(s, e, m) || []).forEach((x, i) => parts.push({ x, at: m.at, key: `${m.seq}:${i}` }));
       const bind = (id, p) => { p.x.did = id; e.used.set(id, p.key); saw(id); };
       // 되돌려 버려진 갈래에 적힌 글도 이미 들어갔던 글이다(판을 다시 켜면 s._inRec이 비어 있다)
-      for (const d of went) if ((e.lost || []).some((m) => m.at && m.at >= whenIn(d) - 3000 && (same(d.text, m.text) || (packPieces(m.text) || []).some((x) => same(d.text, x))))) saw(d.deliveryId);
-      const left = () => went.filter((d) => !taken(d)).reverse(), open = (d) => (p) => !p.x.did && p.at >= whenIn(d) - 3000;
+      for (const d of went) if ((e.lost || []).some((m) => m.at && m.at >= (whenStart(d) ?? 0) - 3000 && (same(d.text, m.text) || (packPieces(m.text) || []).some((x) => same(d.text, x))))) saw(d.deliveryId);
+      const left = () => went.filter((d) => !taken(d)).reverse(), open = (d) => (p) => !p.x.did && p.at >= (whenStart(d) ?? 0) - 3000;
       for (const d of left()) {
         const bang = /^\s*!/.test(d.text) ? squash(d.text.replace(/^\s*!/, '')) : null;
         const p = parts.filter(open(d)).find((y) => (bang != null ? /^! /.test(y.x.text) && squash(y.x.text.slice(2)) === bang : same(d.text, y.x.text)));

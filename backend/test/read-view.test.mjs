@@ -401,3 +401,29 @@ test('AGY 권한 배지(--mode auto|accept-edits|plan)·빈 오류 결과·subs 
   assert.equal(x.rv.subs(s, 'conv-3.db'), null, '새 rec가 옛 _readPick보다 앞선다');
   assert.equal(s._subMem.talk, 'conv-3.db');
 });
+
+test('sentAt이 기록 시각보다 몇 초 뒤여도(느린 terminal.send) 첫 메시지가 pend와 중복되지 않는다', async () => {
+  const x = board(), now = Date.now(), s = x.add('ag');
+  // T0: 전달 생성(createdAt), T0+500ms: 하네스 기록에 첫 메시지 적힘, T0+6500ms: hc terminal.send 반환(sentAt)
+  const createdAt = now - 8000, recordedAt = now - 7500, sentAt = now - 1500;
+  x.b.store.insertDelivery({ deliveryId: 'd-slow-first', sessionId: s.sessionId, text: '안녕', status: 'queued', origin: 'human', createdAt });
+  x.b.store.updateDelivery('d-slow-first', { status: 'confirmed', sentAt, confirmedAt: sentAt });
+  put(x.file('ag'), [{ type: 'user', timestamp: new Date(recordedAt).toISOString(), message: { role: 'user', content: '안녕' } }]);
+  const r = await x.rv.read({ session: 'ag' });
+  assert.equal(r.ok, true);
+  assert.equal(r.messages.length, 1);
+  assert.equal(r.messages[0].did, 'd-slow-first', '기록의 첫 메시지에 전달 ID가 붙어야 한다');
+  assert.deepEqual(r.pend, [], '이미 기록에 적힌 첫 메시지가 pend에 중복 남아 있으면 안 된다');
+  // 반대로 큐에서 오래(120초) 기다린 전달은 그사이 터미널에 직접 친 같은 짧은 글("계속")을 가로채지 않는다
+  const y = board(), s2 = y.add('ag2');
+  const qCreated = now - 130000, typedAt = now - 80000, qSent = now - 10000;
+  y.b.store.insertDelivery({ deliveryId: 'd-long-queued', sessionId: s2.sessionId, text: '계속', status: 'queued', origin: 'agent', fromSession: 'id-head', createdAt: qCreated });
+  y.b.store.updateDelivery('d-long-queued', { status: 'confirmed', sentAt: qSent, confirmedAt: qSent });
+  put(y.file('ag2'), [
+    { type: 'user', timestamp: new Date(typedAt).toISOString(), message: { role: 'user', content: '계속' } },
+    { type: 'user', timestamp: new Date(qSent + 500).toISOString(), message: { role: 'user', content: '계속' } },
+  ]);
+  const r2 = await y.rv.read({ session: 'ag2' });
+  assert.equal(r2.messages[0].who.k, 'human', '큐 대기 중 터미널에 직접 친 짧은 글은 사람 글로 남아야 한다');
+  assert.equal(r2.messages[1].did, 'd-long-queued', '뒤늦게 들어간 전달은 자기 줄에 붙어야 한다');
+});
