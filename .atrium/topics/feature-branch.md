@@ -21,7 +21,7 @@
 - 워크트리의 자리를 짐작하지 않고 git 목록의 브랜치 `worktree-<이름>`으로 찾는다. 사용자의 WorktreeCreate hook이 다른 드라이브에 만들 수 있다(`findClaudeWt`).
 - 신뢰를 받지 않은 저장소에서 `claude -w`는 신뢰 질문 없이 바로 끝난다. 먼저 보통으로 띄워 사람이 답한 뒤 같은 패널에서 다시 띄운다(신뢰 관문).
 - AGY 부모가 `--kind` 없이 하위를 띄울 때(`inherit-harness`)는 부모의 현재 모델(`rt.modelNow`)과 인자(`joinArgs`)를 물려받고, 부모 인자에 AGY 승인 인자가 없으면 `--mode auto`를 붙이며, 저장된 런처의 `effort`는 비워 `resolveLauncher`가 옛 `--effort`로 현재 모델의 추론 단계를 덮어쓰지 않게 한다 [`backend/test/agy-branch-inherit.test.mjs`].
-- 비-Claude 하네스(`boardMakesWorktree`, 특히 AGY)의 `--worktree <이름>`과 빠른 워크트리 세션은 매번 새 폴더를 만들지 않고 고정 슬롯 풀(`wt-1`, `wt-2`, `wt-3`…, 다 차면 `wt-4`…)을 재사용한다(`worktreeRoot`가 비면 `<리포>/.atrium/worktrees/wt-<n>`, 있으면 `<위치>/<리포 ID>/wt-<n>`). 비점유·깨끗한 기존 슬롯은 `git worktree add` 대신 `git -C <slotDir> checkout -B worktree-<이름> <부모 HEAD 커밋>`으로 브랜치만 갈아 끼워 최초 1회 신뢰 뒤 `trust_wait`가 되풀이되지 않게 한다(기준에 `'HEAD'` 문자열을 넘기면 슬롯의 옛 커밋에서 갈라지므로 부모 `cwd`의 커밋 해시를 풀어 넘긴다. 병렬 띄우기는 `claimedSlots`로 겹침을 막는다). Claude Code(`claude -w`) 경로와 동작은 건드리지 않는다 [`backend/src/child-worktree.mjs`, `backend/src/worktree-names.mjs`, `backend/test/worktree-slots.test.mjs`].
+- 비-Claude 하네스(`boardMakesWorktree`, 특히 AGY)의 `--worktree <이름>`과 빠른 워크트리 세션은 매번 새 폴더를 만들지 않고 고정 슬롯 풀(`wt-1`, `wt-2`, `wt-3`…, 다 차면 `wt-4`…)을 재사용한다(`worktreeRoot`가 비면 `<리포>/.atrium/worktrees/wt-<n>`, 있으면 `<위치>/<리포 ID>/wt-<n>`). 비점유·깨끗한 기존 슬롯은 `git worktree add` 대신 `git -C <slotDir> checkout -B worktree-<이름> <부모 HEAD 커밋>`으로 브랜치만 갈아 끼워 최초 1회 신뢰 뒤 `trust_wait`가 되풀이되지 않게 한다(기준에 `'HEAD'` 문자열을 넘기면 슬롯의 옛 커밋에서 갈라지므로 부모 `cwd`의 커밋 해시를 풀어 넘긴다. 병렬 띄우기·착지/치우기 주차는 `withRepoLock`·`claimedSlots`·`isSlotBusy`로 경합을 막는다). Claude Code(`claude -w`) 경로와 동작은 건드리지 않는다 [`backend/src/child-worktree.mjs`, `backend/src/worktree-names.mjs`, `backend/test/worktree-slots.test.mjs`].
 
 ### 이어 쓰는 워커
 

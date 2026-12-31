@@ -115,7 +115,7 @@ test('web-files: serveWebFile은 HTML·SVG·XML·일반 인라인에 정책별 C
   const r2 = await fetch(`http://127.0.0.1:${port}/pdf?download=1`);
   assert.equal(r2.status, 200);
   assert.equal(r2.headers.get('content-type'), 'application/pdf');
-  assert.equal(r2.headers.get('content-security-policy'), "default-src 'none'; sandbox");
+  assert.equal(r2.headers.get('content-security-policy'), "default-src 'none'; object-src 'self'");
   assert.match(r2.headers.get('content-disposition') || '', /^attachment;/);
 
   srv.close();

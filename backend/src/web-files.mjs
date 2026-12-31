@@ -138,12 +138,13 @@ function contentDisposition(filename, download) {
   return `${download ? 'attachment' : 'inline'}; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }
 
-// 파일 HTTP 응답. 모든 인라인 파일에 Content-Security-Policy를 강제한다(HTML: sandbox allow-scripts allow-forms allow-popups, SVG·XML: sandbox, 그 외: default-src 'none'; sandbox)
+// 파일 HTTP 응답. 모든 인라인 파일에 Content-Security-Policy를 강제한다(HTML: sandbox allow-scripts allow-forms allow-popups, SVG·XML: sandbox, PDF: default-src 'none'; object-src 'self', 그 외: default-src 'none'; sandbox)
 export function serveWebFile(req, res, { file, spec, size, download = false }) {
   const isHtml = spec.mime.startsWith('text/html');
+  const isPdf = spec.mime === 'application/pdf';
   const csp = spec.sandbox
     ? (isHtml ? 'sandbox allow-scripts allow-forms allow-popups' : 'sandbox')
-    : "default-src 'none'; sandbox";
+    : (isPdf ? "default-src 'none'; object-src 'self'" : "default-src 'none'; sandbox");
   const headers = {
     'content-type': spec.mime,
     'content-length': String(size),
