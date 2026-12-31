@@ -617,7 +617,12 @@ export class Decisions {
     this.wakeTimer = setTimeout(() => { this.wakeTimer = null; try { this.wakeDue(); } catch (e) { this.b.log('decision wake error', e && e.stack); } }, ms + 50);
     if (this.wakeTimer.unref) this.wakeTimer.unref();
   }
-  stop() { if (this.wakeTimer) clearTimeout(this.wakeTimer); this.wakeTimer = null; for (const m of [this.soon, this.autoWait]) { for (const t of m.values()) clearTimeout(t); m.clear(); } }
+  stop() {
+    if (this.wakeTimer) clearTimeout(this.wakeTimer);
+    this.wakeTimer = null;
+    for (const m of [this.soon, this.autoWait]) { for (const t of m.values()) clearTimeout(t); m.clear(); }
+    for (const sid of [...this.pending.keys()]) this.clearPending(sid);
+  }
   // P286: 그 세션의 열린 카드가 모두 끝났고 모은 답이 있으면 한 글로 보낸다 → 보낸 것 | null
   // card-replies: 곧바로 보내지 않는 답도 세션이 쉬면 조금 모아 저절로 보낸다(armSoon). 일하는 중이면 붙잡아 둔다
   settle(sessionId, why = 'all') {
@@ -986,13 +991,17 @@ export class Decisions {
   }
   // 세션이 닫히거나 보관됐다
   onClosed(s) {
-    this.clearSoon(s.sessionId); this.dropAuto(s.sessionId);
-    for (const m of [this.looks, this.unanswered, this.lastTurn, this.agyJudgedIdx]) m.delete(s.sessionId);
+    this.clearSoon(s.sessionId); this.dropAuto(s.sessionId); this.clearPending(s.sessionId);
+    for (const m of [this.looks, this.unanswered, this.lastTurn, this.agyJudgedIdx, this.prev, this.askSeen]) m.delete(s.sessionId);
     const held = this.store().heldAnswers(s.sessionId);
     if (held.length) { for (const d of held) this.store().setHeld(d.id, false); this.b.store.addEvent(s.sessionId, 'decision_flush', { ids: held.map((d) => d.id), deliveryId: null, why: 'closed' }); this.changed(); } // P286: 닫힌 세션에는 보내지 않는다
     const open = this.store().openDecisions(s.sessionId);
     if (!open.length) return 0;
-    for (const d of open) this.store().endDecision(d.id, { state: 'closed', via: 'closed' });
+    for (const d of open) {
+      this.store().endDecision(d.id, { state: 'closed', via: 'closed' });
+      const fn = this.claims && this.claims.get(d.id);
+      if (fn) { this.claims.delete(d.id); try { fn(null, 'closed'); } catch (e) { this.b.log('decision claim error', e && e.stack); } }
+    }
     this.b.store.addEvent(s.sessionId, 'decision_end', { ids: open.map((d) => d.id), autoIds: open.filter((d) => d.auto).map((d) => d.id), state: 'closed', via: 'closed' });
     this.changed();
     this.scheduleWake();

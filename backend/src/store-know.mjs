@@ -45,7 +45,23 @@ export class KnowIndex {
     this.db.exec(SCHEMA);
     this.setMeta('schema', KNOW_SCHEMA_VERSION);
   }
-  tx(fn) { this.db.exec('BEGIN IMMEDIATE'); try { const r = fn(); this.db.exec('COMMIT'); return r; } catch (e) { try { this.db.exec('ROLLBACK'); } catch {} throw e; } }
+  tx(fn) {
+    const depth = this.txDepth || 0;
+    const nested = depth > 0 || !!this.db.isTransaction;
+    const sp = nested ? `sp_${depth + 1}` : null;
+    this.db.exec(sp ? `SAVEPOINT ${sp}` : 'BEGIN IMMEDIATE');
+    this.txDepth = depth + 1;
+    try {
+      const r = fn();
+      this.db.exec(sp ? `RELEASE SAVEPOINT ${sp}` : 'COMMIT');
+      return r;
+    } catch (e) {
+      try { this.db.exec(sp ? `ROLLBACK TO SAVEPOINT ${sp}; RELEASE SAVEPOINT ${sp}` : 'ROLLBACK'); } catch {}
+      throw e;
+    } finally {
+      this.txDepth = depth;
+    }
+  }
 
   // ---------- 원천 ----------
   sources(origin = null) { return origin ? this.st('SELECT * FROM source WHERE origin = ?').all(origin) : this.st('SELECT * FROM source').all(); }
@@ -53,23 +69,27 @@ export class KnowIndex {
   setToken(p, token) { this.st('UPDATE source SET token = ? WHERE path = ?').run(token, p); }
   setDates(p, born, changed) { this.st('UPDATE source SET born = ?, changed = ? WHERE path = ?').run(born, changed, p); }
   removeSource(p) {
-    for (const c of this.st('SELECT id, path, heading, body FROM chunk WHERE path = ?').all(p)) this.st("INSERT INTO fts (fts, rowid, path, heading, body) VALUES ('delete', ?, ?, ?, ?)").run(c.id, c.path, c.heading, c.body);
-    this.st('DELETE FROM chunk WHERE path = ?').run(p);
-    this.st('DELETE FROM unitlink WHERE path = ?').run(p);
-    this.st('DELETE FROM topiclink WHERE topic = ?').run(p);
-    this.st('DELETE FROM source WHERE path = ?').run(p);
+    return this.tx(() => {
+      for (const c of this.st('SELECT id, path, heading, body FROM chunk WHERE path = ?').all(p)) this.st("INSERT INTO fts (fts, rowid, path, heading, body) VALUES ('delete', ?, ?, ?, ?)").run(c.id, c.path, c.heading, c.body);
+      this.st('DELETE FROM chunk WHERE path = ?').run(p);
+      this.st('DELETE FROM unitlink WHERE path = ?').run(p);
+      this.st('DELETE FROM topiclink WHERE topic = ?').run(p);
+      this.st('DELETE FROM source WHERE path = ?').run(p);
+    });
   }
   // src: { path, origin, kind, token, hash, born, changed, unit, size }, chunks: [{ heading, a, b, sa, sb, body, unit }], links: [[unit, a, b]]
   // k2: tlinks = topic 파일이면 그 글의 포인터 [{ target, a, b, line }]
   putSource(src, chunks, links, tlinks = []) {
-    this.removeSource(src.path);
-    this.st('INSERT INTO source (path, origin, kind, token, hash, born, changed, unit, size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(src.path, src.origin, src.kind, src.token ?? null, src.hash, src.born, src.changed, src.unit ?? null, src.size | 0);
-    for (const c of chunks) {
-      const r = this.st('INSERT INTO chunk (path, a, b, sa, sb, heading, body, unit) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(src.path, c.a, c.b, c.sa ?? c.a, c.sb ?? c.b, c.heading || '', c.body, c.unit ?? src.unit ?? null);
-      this.st('INSERT INTO fts (rowid, path, heading, body) VALUES (?, ?, ?, ?)').run(Number(r.lastInsertRowid), src.path, c.heading || '', c.body);
-    }
-    for (const [u, a, b] of links) this.st('INSERT OR IGNORE INTO unitlink (unit, path, a, b) VALUES (?, ?, ?, ?)').run(u, src.path, a, b);
-    for (const t of tlinks) this.st('INSERT INTO topiclink (target, a, b, topic, line) VALUES (?, ?, ?, ?, ?)').run(t.target, t.a ?? null, t.b ?? null, src.path, t.line);
+    return this.tx(() => {
+      this.removeSource(src.path);
+      this.st('INSERT INTO source (path, origin, kind, token, hash, born, changed, unit, size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(src.path, src.origin, src.kind, src.token ?? null, src.hash, src.born, src.changed, src.unit ?? null, src.size | 0);
+      for (const c of chunks) {
+        const r = this.st('INSERT INTO chunk (path, a, b, sa, sb, heading, body, unit) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(src.path, c.a, c.b, c.sa ?? c.a, c.sb ?? c.b, c.heading || '', c.body, c.unit ?? src.unit ?? null);
+        this.st('INSERT INTO fts (rowid, path, heading, body) VALUES (?, ?, ?, ?)').run(Number(r.lastInsertRowid), src.path, c.heading || '', c.body);
+      }
+      for (const [u, a, b] of links) this.st('INSERT OR IGNORE INTO unitlink (unit, path, a, b) VALUES (?, ?, ?, ?)').run(u, src.path, a, b);
+      for (const t of tlinks) this.st('INSERT INTO topiclink (target, a, b, topic, line) VALUES (?, ?, ?, ?, ?)').run(t.target, t.a ?? null, t.b ?? null, src.path, t.line);
+    });
   }
   // k7: topic 파일 하나의 인용만 다시 잇는다(글은 그대로, 파일 목록이 바뀌어 축약 포인터의 풀이가 달라졌을 때)
   setTopicLinks(topic, tlinks) {

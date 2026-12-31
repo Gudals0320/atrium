@@ -89,14 +89,16 @@ export function installRecall(Store) {
     nodeOf(id) { const r = this.st('SELECT * FROM nodes WHERE session_id = ?').get(id); return r ? { ...r } : null; },
     // P15: 닫으면서 삭제한 세션은 판 기록에서 지운다(닫힌 목록, 노드 자리, 선, 보관 표시). 이벤트 기록은 남긴다
     deleteClosedSession(id) {
-      const r = this.st('SELECT session_id FROM sessions WHERE session_id = ? AND closed_at IS NOT NULL').get(id);
-      if (!r) return false;
-      this.st('DELETE FROM nodes WHERE session_id = ?').run(id);
-      this.st('DELETE FROM link_events WHERE link_id IN (SELECT link_id FROM links WHERE from_session = ? OR to_session = ?)').run(id, id);
-      this.st('DELETE FROM links WHERE from_session = ? OR to_session = ?').run(id, id);
-      this.st('DELETE FROM archive WHERE item = ?').run(`session:${String(id).toLowerCase()}`);
-      this.st('DELETE FROM sessions WHERE session_id = ?').run(id);
-      return true;
+      return this.tx(() => {
+        const r = this.st('SELECT session_id FROM sessions WHERE session_id = ? AND closed_at IS NOT NULL').get(id);
+        if (!r) return false;
+        this.st('DELETE FROM nodes WHERE session_id = ?').run(id);
+        this.st('DELETE FROM link_events WHERE link_id IN (SELECT link_id FROM links WHERE from_session = ? OR to_session = ?)').run(id, id);
+        this.st('DELETE FROM links WHERE from_session = ? OR to_session = ?').run(id, id);
+        this.st('DELETE FROM archive WHERE item = ?').run(`session:${String(id).toLowerCase()}`);
+        this.st('DELETE FROM sessions WHERE session_id = ?').run(id);
+        return true;
+      });
     },
     // ---------- 보관(P10) ----------
     // 항목 → { archivedAt, restoredAt }. P7의 빼기(dismissed_at)는 표에 줄이 없으면 손 보관으로 친다
@@ -118,9 +120,11 @@ export function installRecall(Store) {
 
     // 판으로 다시 열기: 닫힘을 풀고 새 패널·설정을 넣는다
     reopenRow(id, f) {
-      this.st('UPDATE sessions SET closed_at = NULL, close_reason = NULL, dismissed_at = NULL WHERE session_id = ?').run(id);
-      this.st('UPDATE archive SET archived_at = NULL, restored_at = ?, updated_at = ? WHERE item = ?').run(Date.now(), Date.now(), `session:${String(id).toLowerCase()}`); // P10: 다시 열면 보관도 풀린다
-      if (Object.keys(f).length) this.updateSession(id, f);
+      return this.tx(() => {
+        this.st('UPDATE sessions SET closed_at = NULL, close_reason = NULL, dismissed_at = NULL WHERE session_id = ?').run(id);
+        this.st('UPDATE archive SET archived_at = NULL, restored_at = ?, updated_at = ? WHERE item = ?').run(Date.now(), Date.now(), `session:${String(id).toLowerCase()}`); // P10: 다시 열면 보관도 풀린다
+        if (Object.keys(f).length) this.updateSession(id, f);
+      });
     },
   });
 }

@@ -71,31 +71,33 @@ const ADDED_COLUMNS = {
 
 const plain = (r) => (r ? { ...r } : null); // node:sqlite 행은 프로토타입이 없다(E8 2.2)
 
+const parseJson = (s) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
 function sessionRow(r) {
   if (!r) return null;
+  const rt = parseJson(r.runtime);
+  const extra = parseJson(r.extra_args);
   return {
     sessionId: r.session_id, name: r.name, cwd: r.cwd, paneId: r.pane_id, termWorkspaceId: r.workspace_id, agentName: r.agent_name,
     model: r.model, effort: r.effort, permissionMode: r.permission_mode, settingsPath: r.settings_path, hookToken: r.hook_token,
-    resumeArgv: r.resume_argv ? JSON.parse(r.resume_argv) : null, resumeVerified: !!r.resume_verified,
-    createdAt: r.created_at, closedAt: r.closed_at, seenAt: r.seen_at, touchedAt: r.touched_at ?? null, dealtAt: r.dealt_at ?? null, runtime: r.runtime ? upgradeRuntime(JSON.parse(r.runtime)) : null,
-    kind: r.kind || 'claude', origin: r.origin || 'board', parentSessionId: r.parent_session_id ?? null, workspaceKey: r.workspace_key ?? null, flavor: r.flavor ?? null, extraArgs: r.extra_args ? JSON.parse(r.extra_args) : [],
+    resumeArgv: parseJson(r.resume_argv), resumeVerified: !!r.resume_verified,
+    createdAt: r.created_at, closedAt: r.closed_at, seenAt: r.seen_at, touchedAt: r.touched_at ?? null, dealtAt: r.dealt_at ?? null, runtime: rt ? upgradeRuntime(rt) : null,
+    kind: r.kind || 'claude', origin: r.origin || 'board', parentSessionId: r.parent_session_id ?? null, workspaceKey: r.workspace_key ?? null, flavor: r.flavor ?? null, extraArgs: Array.isArray(extra) ? extra : [],
     label: r.label ?? null, // P66: 판의 이름. 없으면 name(에이전트 주소)이 보인다
     channel: !!r.channel, // 내 채널(사람이 손으로 켬). channel_pos는 이제 쓰지 않는다(session-channel.mjs)
     startCommand: r.start_command || '', // P97: 실행 명령(빈 값은 claude)
     lang: r.lang ?? null, // P416: 띄울 때의 판 언어
-    harnessPlan: r.harness ? JSON.parse(r.harness) : null, // P115
-    orch: r.orch ? JSON.parse(r.orch) : null, // P296: 자체 오케스트레이션
-    briefStamp: r.brief ? JSON.parse(r.brief) : null, // P317: 띄울 때 받은 판 안내문 판
+    harnessPlan: parseJson(r.harness), // P115
+    orch: parseJson(r.orch), // P296: 자체 오케스트레이션
+    briefStamp: parseJson(r.brief), // P317: 띄울 때 받은 판 안내문 판
     billing: r.billing || null, // P359
-    injectKeys: r.inject_keys ? JSON.parse(r.inject_keys) : null, // P444: 넣을 키 이름
-    worker: r.worker ? JSON.parse(r.worker) : null, // lean-workers: 가볍게 띄우기·오래 쓰는 워커
+    injectKeys: parseJson(r.inject_keys), // P444: 넣을 키 이름
+    worker: parseJson(r.worker), // lean-workers: 가볍게 띄우기·오래 쓰는 워커
   };
 }
 function linkRow(r) {
   if (!r) return null;
   return { linkId: r.link_id, from: r.from_session, to: r.to_session, role: r.role ?? null, spawned: !!r.spawned, observed: !!r.observed, count: r.count, lastText: r.last_text ?? null, lastKind: r.last_kind ?? null, lastAt: r.last_at ?? null, notifyDelivery: r.notify_delivery ?? null, createdAt: r.created_at, updatedAt: r.updated_at, removedAt: r.removed_at ?? null, transient: !!r.transient, tempUntil: r.temp_until ?? null };
 }
-const parseJson = (s) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
 function deliveryRow(r) {
   if (!r) return null;
   const fl = parseJson(r.flags), rides = parseJson(r.rides);
@@ -103,7 +105,7 @@ function deliveryRow(r) {
 }
 function workspaceRow(r) {
   if (!r) return null;
-  return { key: r.workspace_key, kind: r.kind, root: r.root, viewport: r.viewport ? JSON.parse(r.viewport) : null, createdAt: r.created_at, updatedAt: r.updated_at, x: r.x ?? null, y: r.y ?? null, auto: !!r.auto_opened };
+  return { key: r.workspace_key, kind: r.kind, root: r.root, viewport: parseJson(r.viewport), createdAt: r.created_at, updatedAt: r.updated_at, x: r.x ?? null, y: r.y ?? null, auto: !!r.auto_opened };
 }
 // P17: tree가 있으면 그것이 덩어리다. members(잎 차례)와 dir(뿌리 마디 방향)은 나무에서 다시 만든다. 옛 행(tree 없음)은 고른 비율의 한 줄 나무로 읽는다
 function dockRow(r) {
@@ -111,11 +113,11 @@ function dockRow(r) {
   let tree = null;
   try { tree = r.tree ? normalize(JSON.parse(r.tree)) : null; } catch { tree = null; }
   const legacy = !tree;
-  if (legacy) tree = fromLine(r.dir, JSON.parse(r.members));
+  if (legacy) { const m = parseJson(r.members); tree = fromLine(r.dir, Array.isArray(m) ? m : []); }
   return { dockId: r.dock_id, workspaceKey: r.workspace_key ?? null, tree, dir: tree && !isLeaf(tree) ? tree.dir : r.dir, members: leaves(tree), legacy, origin: r.origin ?? null, aspect: r.aspect ?? null, createdAt: r.created_at, updatedAt: r.updated_at };
 }
 const dockCols = (d) => { const tree = d.tree ? normalize(d.tree) : fromLine(d.dir, d.members || []); return { tree: JSON.stringify(tree), dir: tree && !isLeaf(tree) ? tree.dir : d.dir || 'row', members: JSON.stringify(leaves(tree)) }; };
-const eventRow = (r) => ({ id: r.id, t: r.t, sessionId: r.session_id, kind: r.kind, data: r.data ? JSON.parse(r.data) : null });
+const eventRow = (r) => ({ id: r.id, t: r.t, sessionId: r.session_id, kind: r.kind, data: parseJson(r.data) });
 
 export class Store {
   constructor(file) {
@@ -141,6 +143,7 @@ export class Store {
     this.db.exec(UNITS_INDEXES); // P500: 더한 열(source_unit)의 색인은 열을 더한 뒤에
     this.db.exec('CREATE INDEX IF NOT EXISTS deliveries_from ON deliveries(from_session, created_at)'); // 읽기 화면이 보낸 글을 찾는 길(deliveriesFrom). from_session은 뒤에 더한 열이라 열을 더한 다음에 만든다
     this.q = {};
+    this.txDepth = 0;
   }
   close() { this.db.close(); }
   // P269: 옛 rig 역할 세션(sessions.rig_role이 있는 줄). 열이 없는 판(rig 전에 만든 DB나 새 DB)은 빈 목록 → [{ sessionId, role }]
@@ -151,11 +154,24 @@ export class Store {
   clearOldRigRole(sessionId) { this.st('UPDATE sessions SET rig_role = NULL WHERE session_id = ?').run(sessionId); }
   st(sql) { return (this.q[sql] ||= this.db.prepare(sql)); }
   tx(fn) {
-    this.db.exec('BEGIN');
-    try { const r = fn(); this.db.exec('COMMIT'); return r; } catch (e) { this.db.exec('ROLLBACK'); throw e; }
+    const depth = this.txDepth || 0;
+    const nested = depth > 0 || !!this.db.isTransaction;
+    const sp = nested ? `sp_${depth + 1}` : null;
+    this.db.exec(sp ? `SAVEPOINT ${sp}` : 'BEGIN');
+    this.txDepth = depth + 1;
+    try {
+      const r = fn();
+      this.db.exec(sp ? `RELEASE SAVEPOINT ${sp}` : 'COMMIT');
+      return r;
+    } catch (e) {
+      try { this.db.exec(sp ? `ROLLBACK TO SAVEPOINT ${sp}; RELEASE SAVEPOINT ${sp}` : 'ROLLBACK'); } catch {}
+      throw e;
+    } finally {
+      this.txDepth = depth;
+    }
   }
 
-  getMeta(key) { const r = this.st('SELECT value FROM meta WHERE key = ?').get(key); return r ? JSON.parse(r.value) : null; }
+  getMeta(key) { const r = this.st('SELECT value FROM meta WHERE key = ?').get(key); return r ? parseJson(r.value) : null; }
   setMeta(key, value) { this.st('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, JSON.stringify(value)); }
   deleteMeta(key) { this.st('DELETE FROM meta WHERE key = ?').run(key); } // P366
 
@@ -296,7 +312,7 @@ export class Store {
   }
   // P67: 선 이름표의 지시 수(+n)와 마지막 지시 시각(물러나기). lastAt은 답 읽기(reply)·키 보내기에도 바뀌므로 지시만 따로 센다
   linkPromptStats(linkId) { const r = this.st("SELECT COUNT(*) AS n, MAX(t) AS at FROM link_events WHERE link_id = ? AND kind = 'prompt'").get(linkId); return { n: r ? Number(r.n) : 0, at: r && r.at != null ? Number(r.at) : null }; }
-  linkEvents(linkId, limit = 200) { return this.st('SELECT * FROM link_events WHERE link_id = ? ORDER BY id DESC LIMIT ?').all(linkId, limit).reverse().map((r) => ({ id: r.id, linkId: r.link_id, t: r.t, kind: r.kind, text: r.text, data: r.data ? JSON.parse(r.data) : null })); }
+  linkEvents(linkId, limit = 200) { return this.st('SELECT * FROM link_events WHERE link_id = ? ORDER BY id DESC LIMIT ?').all(linkId, limit).reverse().map((r) => ({ id: r.id, linkId: r.link_id, t: r.t, kind: r.kind, text: r.text, data: parseJson(r.data) })); }
 
   // 리포지토리 워크스페이스(P5, ARCH 4절 G). 줄의 순서는 처음 생긴 순서(created_at)로 고정한다. 닫으면 줄을 지운다
   workspaces() { return this.st('SELECT * FROM workspaces ORDER BY created_at, workspace_key').all().map(workspaceRow); }

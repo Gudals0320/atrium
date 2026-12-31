@@ -23,7 +23,13 @@ CREATE TABLE IF NOT EXISTS lane_makers (plan_id INTEGER NOT NULL, session_id TEX
 export const PLAN_COLUMNS = { plans: { drive: 'INTEGER' } };
 
 // P509: 걷은 계약 칸(bounds·nextBound·stop·agreed)은 읽을 때 버린다. 칸이 없는 문서는 그대로이고, 있던 문서는 다음에 문서를 쓸 때 칸 없이 저장된다
-const docOf = (s) => { const d = JSON.parse(s); for (const k of RETIRED_KEYS) if (d && k in d) delete d[k]; return d; };
+const docOf = (s) => {
+  let d = null;
+  try { d = s ? JSON.parse(s) : null; } catch { return {}; }
+  if (!d || typeof d !== 'object') return {};
+  for (const k of RETIRED_KEYS) if (k in d) delete d[k];
+  return d;
+};
 const planRow = (r) => (r ? { drive: r.drive === 1, planId: Number(r.plan_id), wsKey: r.ws_key, no: Number(r.no), name: r.name, status: r.status, doc: docOf(r.doc), rev: Number(r.rev), owner: r.owner_session ?? null, createdBy: r.created_by ?? null, createdAt: r.created_at, updatedAt: r.updated_at, updatedBy: r.updated_by ?? null, deletedAt: r.deleted_at ?? null } : null);
 const logRow = (r) => ({ id: Number(r.id), planId: Number(r.plan_id), wsKey: r.ws_key, at: r.at, by: r.by, via: r.via ?? null, op: r.op, ref: r.ref ?? null, summary: r.summary, rev: Number(r.rev), manager: r.manager == null ? null : !!r.manager });
 
@@ -82,9 +88,17 @@ export function installPlans(Store) {
     laneMakers(planId) { return this.st("SELECT session_id FROM lane_makers WHERE plan_id = ? UNION SELECT u.to_session FROM unit_lanes l JOIN work_units u ON u.id = l.unit_id WHERE l.plan_id = ? AND u.to_session != ''").all(Number(planId), Number(planId)).map((r) => r.session_id); },
     hasLaneMakers(planId) { return !!this.st('SELECT 1 FROM lane_makers WHERE plan_id = ? UNION ALL SELECT 1 FROM unit_lanes WHERE plan_id = ? LIMIT 1').get(Number(planId), Number(planId)); },
     prunePlans(now = Date.now(), keepMs = PLAN_KEEP_MS) {
-      const gone = this.st('SELECT plan_id FROM plans WHERE deleted_at IS NOT NULL AND deleted_at < ?').all(now - keepMs).map((r) => Number(r.plan_id));
-      for (const id of gone) { this.st('DELETE FROM plans WHERE plan_id = ?').run(id); this.st('DELETE FROM plan_log WHERE plan_id = ?').run(id); this.st('DELETE FROM plan_drive WHERE plan_id = ?').run(id); this.st('DELETE FROM lane_makers WHERE plan_id = ?').run(id); }
-      return gone;
+      return this.tx(() => {
+        const gone = this.st('SELECT plan_id FROM plans WHERE deleted_at IS NOT NULL AND deleted_at < ?').all(now - keepMs).map((r) => Number(r.plan_id));
+        for (const id of gone) {
+          this.st('DELETE FROM plans WHERE plan_id = ?').run(id);
+          this.st('DELETE FROM plan_log WHERE plan_id = ?').run(id);
+          this.st('DELETE FROM plan_drive WHERE plan_id = ?').run(id);
+          this.st('DELETE FROM lane_makers WHERE plan_id = ?').run(id);
+          this.st('DELETE FROM unit_lanes WHERE plan_id = ?').run(id);
+        }
+        return gone;
+      });
     },
     // P501: 깨우기 켜고 끄기(문서·rev는 그대로)
     setPlanDrive(planId, on) { this.st('UPDATE plans SET drive = ? WHERE plan_id = ?').run(on ? 1 : 0, Number(planId)); return planRow(this.st('SELECT * FROM plans WHERE plan_id = ?').get(Number(planId))); },

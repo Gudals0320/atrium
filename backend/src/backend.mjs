@@ -669,7 +669,7 @@ export class Backend {
     Object.assign(this.api.handlers, this.guard.handlers());
     if (!process.env.NODE_TEST_CONTEXT) this.proc.ensure().catch(() => {}); // 도우미 빌드(글이 바뀌었을 때만). 단위 시험 판에서는 누를 때 빌드한다
     { const get0 = this.api.handlers['settings.get']; if (get0) this.api.handlers['settings.get'] = async (p, c) => ({ ...(await get0(p, c)), tokens: true, keys: true, machines: true, entries: true }); } // P415: 창의 설정 목록에 토큰 사용량 쪽. P444: 키 쪽(판 키 보관함)
-    { const set1 = this.api.handlers['settings.set']; if (set1) this.api.handlers['settings.set'] = async (p, c) => { const before = this.features.settings.get(); const r = await set1(p, c); const after = this.features.settings.get(); if ((before.voiceModel !== after.voiceModel || before.voiceLanguage !== after.voiceLanguage) && this.voiceEngine && !this.voiceEngine.open.size) this.voiceEngines.stopOwn('settings'); if (before.voiceServer !== after.voiceServer && this.voiceEngines) { this.voiceEngines.settle(); this.voiceStatusChanged(); } return r; }; } // 음성 모델·언어를 바꾸면 쉬는 엔진을 내린다(다음 녹음이 새 값으로). 공용 음성 서버로 바꾸면 판 전용 엔진을 끈다
+    { const set1 = this.api.handlers['settings.set']; if (set1) this.api.handlers['settings.set'] = async (p, c) => { const before = this.features.settings.get(); const r = await set1(p, c); const after = this.features.settings.get(); if ((before.voiceModel !== after.voiceModel || before.voiceLanguage !== after.voiceLanguage) && this.voiceEngine && !this.voiceEngine.open.size) this.voiceEngines.stopOwn('settings').catch((e) => this.log('voice stopOwn error', e && e.message)); if (before.voiceServer !== after.voiceServer && this.voiceEngines) { this.voiceEngines.settle(); this.voiceStatusChanged(); } return r; }; } // 음성 모델·언어를 바꾸면 쉬는 엔진을 내린다(다음 녹음이 새 값으로). 공용 음성 서버로 바꾸면 판 전용 엔진을 끈다
     { const set0 = this.api.handlers['settings.set']; if (set0) this.api.handlers['settings.set'] = async (p, c) => { const r = await set0(p, c); try { this.guard.onSettings(); } catch {} return r; }; } // 우선순위 끔 → 곧바로 되돌린다
     this.resources.start((snap) => this.api.broadcast('resources', snap));
     this.usage.start(); // P211
@@ -684,12 +684,16 @@ export class Backend {
   async stop(reason = 'stop') {
     this.log('backend stopping:', reason);
     clearInterval(this.heartbeat); clearInterval(this.quietTimer); clearInterval(this.gitTimer); clearInterval(this.shellTimer); clearInterval(this.modelTimer);
+    clearTimeout(this.voiceStatusTimer); this.voiceStatusTimer = null;
     if (this.tempLinks) this.tempLinks.stop();
     stopMigration(this);
     this.resources.stop();
     if (this.usage) this.usage.stop(); // P211
     clearTimeout(this.sdkCostTimer); // P366
     if (this.childAsks) this.childAsks.stop(); // P384
+    if (this.decisions) this.decisions.stop();
+    if (this.planNotes) this.planNotes.stop();
+    if (this.lander) this.lander.stopLeftovers();
     if (this.laneDrive) this.laneDrive.stop(); // P501: 끄는 동안 레인 깨우기가 판정·넣기를 하지 않게(아래 await들과 대기열보다 먼저)
     if (this.tokens) await this.tokens.stop().catch(() => {}); // P415: 고치던 worker를 파일 사이에서 멈춘다(레인 깨우기를 멈춘 뒤)
     if (this.know) await this.know.close().catch(() => {}); // P364
@@ -1461,7 +1465,7 @@ export class Backend {
       // P337: 띄우자마자 끝난 에이전트의 끝 화면에 오류 문장이 있으면 끝남에 붙인다(짐작한 신뢰 거부가 아니라 그 오류로). 카드·부모의 멈춤 알림이 그 문장을 보인다
       const textFixed = !!(m && e.exitText && applyExitText(m.rt, e.exitText));
       if (textFixed) { this.store.addEvent(m.sessionId, 'exit_error', { error: m.rt.exit.error, exit: m.rt.exit }); this.store.saveRuntime(m.sessionId, m.rt); this.log(`${m.name} exited right after launch: ${m.rt.exit.error}`); }
-      if (m && e.paneId) this.setPane(m, e.paneId, e.workspaceId, 'pane moved', { quiet: !!(e.raw && e.raw.hc) }); // P117: hc가 같은 자리를 바꿔 띄운 것(에이전트 띄우기, 셸 남기기)은 알리지 않는다
+      if (m && e.paneId) this.setPane(m, e.paneId, e.workspaceId, 'pane moved', { quiet: !!(e.raw && e.raw.hc) }).catch((err) => this.log('setPane error', err && err.message)); // P117: hc가 같은 자리를 바꿔 띄운 것(에이전트 띄우기, 셸 남기기)은 알리지 않는다
       if (textFixed && this.sessions.has(m.sessionId)) this.broadcastSession(m, { cause: 'exit:error' }); // P337: 고친 끝남(오류 문장)을 창과 일 멈춤 알림에
       return;
     } // P117: hc가 같은 자리를 바꿔 띄운 것(에이전트 띄우기, 셸 남기기)은 알리지 않는다
@@ -1519,7 +1523,7 @@ export class Backend {
       this.broadcastSession(s, { cause: 'term:agent_released' });
       // P7(J1): 대화 기록이 없는 세션의 `claude --resume`은 잠깐 idle을 보인 뒤 끝나기도 한다(resumingAfterRestart가 먼저 풀림). 되살리기 시작 30초 안의 해제도 이어 가기 실패로 본다
       const justRecovered = s.recoverStartedAt && Date.now() - s.recoverStartedAt < 30000;
-      if ((s.resumingAfterRestart || justRecovered) && !this.termStopping && this.hooked(s)) { s.resumingAfterRestart = null; s.recoverStartedAt = null; this.relaunchIfEmpty(s); }
+      if ((s.resumingAfterRestart || justRecovered) && !this.termStopping && this.hooked(s)) { s.resumingAfterRestart = null; s.recoverStartedAt = null; this.relaunchIfEmpty(s).catch((err) => this.log('relaunchIfEmpty error', err && err.message)); }
     } else if (e.type === 'pane_closed') {
       if (!this.killing.has(s.sessionId)) this.closeSession(s, 'pane closed outside board');
     }
@@ -2097,6 +2101,7 @@ export class Backend {
   voiceStatusChanged() {
     clearTimeout(this.voiceStatusTimer);
     this.voiceStatusTimer = setTimeout(async () => { try { this.api.broadcast('voice.engine', await this.voiceStatus()); } catch {} }, 100);
+    if (this.voiceStatusTimer.unref) this.voiceStatusTimer.unref();
   }
   harnessDir() { return path.join(this.cfg.dataDir || this.cfg.sessionsDir || '.', 'harness'); } // P115·P298: 하네스 파일 폴더(감싸개 포함)
 
@@ -2168,7 +2173,7 @@ export class Backend {
       if (!a && s.kind !== SHELL && launching(this, s)) a = await freshAgent(this, s); // 목록을 읽은 뒤 알아본 에이전트
       const now = Date.now();
       // G2: 셸 노드. 백엔드가 꺼진 동안 그 패널에 에이전트가 떴으면 종류를 바꾼다
-      if (s.kind === SHELL) { if (a) this.promoteShell(s, 'resync'); report.push({ name: s.name, shell: true, agent: a ? a.agent : null }); this.broadcastSession(s, { cause: `resync:${why}` }); continue; }
+      if (s.kind === SHELL) { if (a) this.promoteShell(s, 'resync').catch((err) => this.log('promoteShell error', err && err.message)); report.push({ name: s.name, shell: true, agent: a ? a.agent : null }); this.broadcastSession(s, { cause: `resync:${why}` }); continue; }
       // 셸에서 띄운 에이전트나 판에 올린 에이전트가 백엔드가 꺼진 동안 끝났으면 셸로 되돌린다
       if (!a && !this.hooked(s) && (s.origin === 'adopted' || s.rt.shellBase) && s.rt.term.present && !stoppedByServer) { this.demoteToShell(s, 'resync: no agent'); report.push({ name: s.name, demoted: true }); continue; }
       if (a) {
@@ -3286,7 +3291,7 @@ export class Backend {
   handlers() {
     return {
       'backend.status': async () => { const terminal = await this.terminalStatus(); return { pid: process.pid, port: this.cfg.port, profile: this.cfg.profile, dataDir: this.cfg.dataDir, startedAt: this.startedAt, previousRun: this.previousRun, terminal, herdr: terminal /* P129·P132: 옛 이름. 0.1.7까지의 바꾸기(update-swap.mjs)가 새 백엔드의 건강을 st.herdr.connected로 본다(옛 판에서 올라오는 길) */, sessions: this.sessions.size, relay: this.relay.stats(), plugin: this.plugin, migration: this.migrationView(), web: this.web ? this.web.status() : null, version: this.updater ? this.updater.running : null, omoPoll: this.omoPollCost || null /* P427: 일하는 omo 기록 주기 읽기(횟수·합·최대 ms) */, agyPoll: this.agyPollCost || null }; },
-      'backend.shutdown': async () => { setTimeout(() => this.stop('api').then(() => process.exit(0)), 50); return { stopping: true }; },
+      'backend.shutdown': async () => { setTimeout(() => this.stop('api').then(() => process.exit(0), (e) => { this.log('backend shutdown error', e && (e.stack || e.message)); process.exit(1); }), 50); return { stopping: true }; },
       'terminal.status': () => this.terminalStatus(),
       'terminal.stop': (p) => this.terminalControl('stop', p.confirm),
       'terminal.start': () => this.terminalControl('start', true),
