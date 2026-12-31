@@ -7,5 +7,6 @@
     "testing.md": 18000,
     "README.md": 18000
   },
-  "total": 103500
+  "total": 103500,
+  "docsDirs": ["topics", "log", "qa"]
 }

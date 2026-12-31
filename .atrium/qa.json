@@ -1,0 +1,65 @@
+{
+  "schema_version": "1.0",
+  "enabled": true,
+  "default_backend": "agy-neon-high",
+  "max_rounds": 2,
+  "timeout_sec": 240,
+  "triggers": {
+    "max_skip_loc": 30,
+    "max_skip_files": 2,
+    "doc_only_globs": [
+      "**/*.md",
+      "docs/**"
+    ],
+    "high_risk_globs": [
+      "backend/src/land*.mjs",
+      "backend/src/done-close.mjs",
+      "backend/src/wt-*.mjs",
+      "backend/src/child-worktree.mjs",
+      "backend/src/web*.mjs",
+      "backend/src/api.mjs",
+      "backend/src/store*.mjs",
+      "package.json",
+      "*-lock.*"
+    ],
+    "force_on_test_weakening": true
+  },
+  "backends": {
+    "agy-neon-high": {
+      "execution_mode": "keep",
+      "worker_name": "qa-guard",
+      "kind": "agy",
+      "model": "gemini-4-neon-high",
+      "adapter": [
+        "node",
+        "scripts/qa-adapters/agy-keep.mjs"
+      ]
+    },
+    "codex-high": {
+      "execution_mode": "ephemeral",
+      "adapter": [
+        "node",
+        "scripts/qa-adapters/codex-ephemeral.mjs"
+      ],
+      "cli_args": [
+        "exec",
+        "--sandbox",
+        "read-only",
+        "-m",
+        "gpt-5-codex"
+      ]
+    },
+    "claude-sonnet": {
+      "execution_mode": "ephemeral",
+      "adapter": [
+        "node",
+        "scripts/qa-adapters/claude-ephemeral.mjs"
+      ],
+      "cli_args": [
+        "-p",
+        "--allowedTools",
+        "Read,Grep,Glob"
+      ]
+    }
+  }
+}
