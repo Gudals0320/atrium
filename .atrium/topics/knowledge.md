@@ -4,7 +4,7 @@
 ## 지금 기준
 - 판이 만들고 점검하는 문서·설정은 워크스페이스 뿌리 `.atrium/` 하나에 있다. 자리는 고정(`ATRIUM_DIR`)이고 docs.json의 `dir`은 따르지 않는다 [`backend/src/doc-check.mjs`].
 - 3층: 1층 BRIEF·ARCH(지형도와 `## 주제 라우팅` 표)·PLAN·testing은 합계 예산 안, 2층 `topics/<주제>.md`는 파일당 상한만(합계 밖), 3층 records·briefs·log·private·판 DB는 상한 없음(기본값 `DOC_DEFAULTS`) [`backend/src/doc-check.mjs`].
-- git 경계: 정본·topics·log·json은 git 추적, 런타임·로컬 전용 폴더(records, briefs, progress, merge, private, worktrees, `RUNTIME_DIRS`)만 `.atrium/.gitignore`로 뺀다. 판은 예전에 `.git/info/exclude`에 넣은 `/.atrium/` 줄을 걷는다(`ensureAtriumDir`). `.atrium/.gitignore`를 HEAD가 추적하지 않고 다른 브랜치가 추적하는 체크아웃(옛 기준에서 연 워커 워크트리)에서는 그 파일을 쓰지 않고 공통 git 폴더의 `info/exclude`에 런타임 줄을 두며, 판이 전에 써 둔 그런 파일은 지운다(사람이 줄을 더한 파일은 둔다) [`backend/src/doc-check.mjs`].
+- git 경계: 정본·topics·log·json은 git 추적, 런타임·로컬 전용 폴더(records, briefs, progress, merge, private, worktrees, transcripts, `RUNTIME_DIRS`)만 `.atrium/.gitignore`로 뺀다. 판은 예전에 `.git/info/exclude`에 넣은 `/.atrium/` 줄을 걷는다(`ensureAtriumDir`). `.atrium/.gitignore`를 HEAD가 추적하지 않고 다른 브랜치가 추적하는 체크아웃(옛 기준에서 연 워커 워크트리)에서는 그 파일을 쓰지 않고 공통 git 폴더의 `info/exclude`에 런타임 줄을 두며, 판이 전에 써 둔 그런 파일은 지운다(사람이 줄을 더한 파일은 둔다) [`backend/src/doc-check.mjs`, `backend/src/head-transcript.mjs`].
 - 공개 검사는 `.atrium/` 정본을 허용하고 런타임·private 폴더를 막는다. 이 저장소는 옛 비공개 문서 자리 `docs/`도 계속 막는다(`BLOCKED_PATHS`) [`scripts/check-public.mjs`].
 - 근거 포인터는 뿌리 폴더(또는 `.atrium`)로 시작하는 경로만 따진다. `path:12`, `path:L12`, `[path:L12]`는 같은 값이다(`parsePointer`). 정본은 코드를 줄 번호 없이 파일 포인터로 가리키고 식별자는 문장에 쓴다(줄 번호는 코드가 바뀌면 점검을 통과한 채 밀린다) [`backend/src/know-text.mjs`].
 - know 원천은 `.atrium/` md 전부(progress·merge·worktrees·json 제외). BRIEF·ARCH·testing·topics는 canon, log·private는 log 등급이다. 뿌리 `.ignore`와 know.json `"ignore"`(gitignore 문법)를 따른다 [`backend/src/know-sources.mjs`].
