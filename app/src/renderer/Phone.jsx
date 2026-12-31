@@ -373,7 +373,7 @@ function PhoneSession({ s, onBack, onGo }) {
     return () => { clearInterval(quiet); el.removeEventListener('touchstart', onStart, { capture: true }); el.removeEventListener('touchmove', onMove, { capture: true }); el.removeEventListener('touchend', onEnd, { capture: true }); el.removeEventListener('touchcancel', onEnd, { capture: true }); };
   }, [id, live]);
 
-  const sendKey = (k) => {
+  const sendTermKey = (k) => {
     const term = terms.get(id);
     const data = keyBytes(k, { appCursor: !!(term && term.modes && term.modes.applicationCursorKeysMode) });
     if (!data) return;
@@ -447,7 +447,7 @@ function PhoneSession({ s, onBack, onGo }) {
         <div className="mt-ph-keys" data-role="phone-keys">
           <button type="button" className={`mt-ph-key mt-ph-padopen${ask ? ' need' : ''}`} data-action="phone-pad-open" aria-expanded="false" aria-label={t('phoneKeys.open')} title={t('phoneKeys.open')} onPointerDown={noFocus} onClick={() => setPadPref(true)}><PadIcon /></button>
           {KEY_ROW.map((k) => (
-            <button key={k} type="button" className="mt-ph-key" data-key={k} aria-label={t(`phone.key_${k}`)} onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey(k)}>{KEY_LABEL[k]}</button>
+            <button key={k} type="button" className="mt-ph-key" data-key={k} aria-label={t(`phone.key_${k}`)} onPointerDown={(e) => e.preventDefault()} onClick={() => sendTermKey(k)}>{KEY_LABEL[k]}</button>
           ))}
           <span className="mt-ph-keysep" />
           <button type="button" className="mt-ph-key small" data-action="phone-font-down" aria-label={t('phone.fontDown')} onPointerDown={(e) => e.preventDefault()} onClick={() => bump(-0.05)}>A−</button>

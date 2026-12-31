@@ -191,15 +191,15 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
   // 기다리는 요청·대기 글만 받는다(brief: 마지막 답·끝 줄 없이, 화면을 읽지 않는다).
   // 감사 창 10·원격 R2: 답의 대기 글은 이 세션의 활성 목록 전부라 그것으로 바꾼다(요청 뒤에 온 이벤트는 남긴다).
   // 감사 창 09: 지연 조회(키 뒤 700ms 포함)는 한 fetcher가 쥐고, 화면을 떠나면 모두 취소한다(옛 세션이 phone.session으로 구독을 되가져가지 않게)
-  const fetcher = useMemo(() => detailFetcher(() => {
+  const fetcher = useMemo(() => detailFetcher((fresh) => {
     const since = deliveryMark();
-    call('phone.session', { session: id, ...(sdk || !aliveRef.current ? {} : { brief: true }) }) /* P363: SDK 세션과 잠든·끝난 세션(터미널이 없다)은 마지막 답까지 */.then((d) => { setDetail(d); putSessionDeliveries(id, d.deliveries, since); }).catch(() => {});
+    call('phone.session', { session: id, ...(sdk || !aliveRef.current ? {} : { brief: true }) }) /* P363: SDK 세션과 잠든·끝난 세션(터미널이 없다)은 마지막 답까지 */.then((d) => { if (!fresh()) return; setDetail(d); putSessionDeliveries(id, d.deliveries, since); }).catch(() => {});
   }), [id]); // eslint-disable-line react-hooks/exhaustive-deps
   const fetchDetail = () => fetcher.now();
   // 보는 중: 이 세션은 저절로 잠재우지 않는다(판 sleep.mjs board.viewing). 30초마다, 떠나면 비운다
   useEffect(() => { const say = (on) => api.call('board.viewing', on ? { focus: id, close: [id], inputAgoMs: 0 } : { focus: null, close: [] }).catch(() => {}); say(true); const iv = setInterval(() => say(true), 30000); return () => { clearInterval(iv); say(false); }; }, [id]);
   // 열 때, 줄이 바뀔 때(상태·답·활동·요청), 다시 붙을 때. P358: 세션 화면이 열고 닫힐 때 페이지 높이를 다시 잰다
-  useEffect(() => { enterSession(id); if (s.unseen) call('session.markSeen', { session: id }).catch(() => {}); fetchDetail(); const off = api.on('$open', () => fetchDetail()); if (window.__mtMobileFit) window.__mtMobileFit(); return () => { off(); fetcher.stop(); api.call('phone.close').catch(() => {}); if (window.__mtMobileFit) window.__mtMobileFit(); }; }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { enterSession(id); if (s.unseen) call('session.markSeen', { session: id }).catch(() => {}); fetcher.start(); fetchDetail(); const off = api.on('$open', () => { fetcher.start(); fetchDetail(); }); if (window.__mtMobileFit) window.__mtMobileFit(); return () => { off(); fetcher.stop(); api.call('phone.close', { session: id }).catch(() => {}); if (window.__mtMobileFit) window.__mtMobileFit(); }; }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (prev.current && detailStale(prev.current, s)) fetchDetail(); prev.current = s; if (s.unseen && prev.current) call('session.markSeen', { session: id }).catch(() => {}); }, [s]); // eslint-disable-line react-hooks/exhaustive-deps
   const keys = useMemo(() => keyQueue((list) => call('session.keys', { session: id, keys: list }, { kind: 'keys' }), (e) => { if (e.code !== 'disconnected') toast(t('phoneKeys.failed', { error: errText(e) }), 'error'); }), [id]); // eslint-disable-line react-hooks/exhaustive-deps
   const press = (k) => { markInteracted(id); keys.push(k); if (needsYou(s)) fetcher.after(700); };
@@ -281,9 +281,13 @@ export function useScheds(id, on) {
   const [list, setList] = useState([]);
   const now = useNow(30000);
   useEffect(() => {
-    if (!on) return undefined;
-    let alive = true;
-    const load = () => call('schedule.list', { session: id, panel: true }).then((r) => { if (alive) setList(((r && r.schedules) || []).filter((v) => v.target === id)); }).catch(() => {});
+    setList([]);
+    if (!on || !id) return undefined;
+    let alive = true, seq = 0;
+    const load = () => {
+      const gen = ++seq;
+      call('schedule.list', { session: id, panel: true }).then((r) => { if (alive && gen === seq) setList(((r && r.schedules) || []).filter((v) => v.target === id)); }).catch(() => {});
+    };
     load();
     const off = api.on('schedule.updated', (v) => { if (v && v.target === id) load(); });
     const off2 = api.on('$open', load);

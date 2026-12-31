@@ -1622,7 +1622,7 @@ html[data-board-moving="1"] .mt-cv.flash, html[data-board-moving="1"] .react-flo
 
 /* ---------- P158: 명령줄 위 전달 칩 다듬기 ---------- */
 /* 대기 중 칩의 수정: 칩이 글 칸으로 바뀐다(머리 줄 · 글 칸 · 단추 줄) */
-.mt-delivery.mt-delivery-edit { flex-direction: column; align-items: stretch; height: auto; width: min(560px, 100%); max-width: none; padding: 8px 10px; gap: 6px; border-radius: 14px; }
+.mt-delivery.mt-delivery-edit { flex-direction: column; align-items: stretch; height: auto; width: min(560px, 100%); max-width: none; box-sizing: border-box; padding: 8px 10px; gap: 6px; border-radius: 14px; }
 .mt-delivery-edit-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .mt-delivery-edit-input { width: 100%; box-sizing: border-box; resize: none; min-height: 30px; max-height: 220px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--chrome-line); background: color-mix(in srgb, var(--chrome-bg) 70%, #000); color: inherit; font: inherit; font-size: 13px; line-height: 1.45; outline: none; }
 .mt-delivery-edit-input:focus { border-color: color-mix(in srgb, var(--warn) 60%, transparent); }

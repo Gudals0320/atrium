@@ -32,7 +32,7 @@ function regQuery(key, name) {
 export async function regAssoc(ext) {
   if (process.platform !== 'win32' || !/^[a-z0-9-]{1,16}$/i.test(ext)) return null;
   const fe = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.' + ext;
-  const progId = (await regQuery(fe + '\\UserChoiceLatest', 'ProgId')) || (await regQuery(fe + '\\UserChoice', 'ProgId')) || (await regQuery('HKCR\\.' + ext, null));
+  const progId = (await regQuery(fe + '\\UserChoiceLatest\\ProgId', 'ProgId')) || (await regQuery(fe + '\\UserChoiceLatest', 'ProgId')) || (await regQuery(fe + '\\UserChoice', 'ProgId')) || (await regQuery('HKCR\\.' + ext, null));
   if (!progId || /[\0\r\n]/.test(progId)) return null;
   const cmd = await regQuery('HKCR\\' + progId + '\\shell\\open\\command', null);
   return commandExe(cmd);

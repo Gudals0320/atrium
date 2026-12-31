@@ -275,12 +275,12 @@ function TalkPage({ s, st, card, more, cur, touch, onSub, onRec, to = false, sca
   const setKeysOpen = (v) => { setKeysRaw(v); try { store().setItem(KEYS_OPEN_KEY, v ? '1' : '0'); } catch {} };
   const [draft, setDraft] = useState(() => draftOf(id)); useEffect(() => { saveDraft(id, draft); }, [id, draft]);
   const gate = useRef(null); if (!gate.current) gate.current = newDraftGate();
-  const fetcher = useMemo(() => detailFetcher(() => { const since = deliveryMark(); call('phone.session', { session: id, brief: true }).then((d) => { setDetail(d); putSessionDeliveries(id, d.deliveries, since); }).catch(() => {}); }), [id]);
+  const fetcher = useMemo(() => detailFetcher((fresh) => { const since = deliveryMark(); call('phone.session', { session: id, brief: true }).then((d) => { if (!fresh()) return; setDetail(d); putSessionDeliveries(id, d.deliveries, since); }).catch(() => {}); }), [id]);
   useEffect(() => { // 판에 연 세션으로 알린다(SessionScreen과 같다: 전달 이벤트, 보는 중, 떠나면 닫기)
     if (!cur) return undefined;
     const say = (on) => api.call('board.viewing', on ? { focus: id, close: [id], inputAgoMs: 0 } : { focus: null, close: [] }).catch(() => {});
-    fetcher.start(); say(true); fetcher.now(); const iv = setInterval(() => say(true), 30000), off = api.on('$open', () => fetcher.now());
-    return () => { clearInterval(iv); off(); fetcher.stop(); say(false); api.call('phone.close').catch(() => {}); };
+    fetcher.start(); say(true); fetcher.now(); const iv = setInterval(() => say(true), 30000), off = api.on('$open', () => { fetcher.start(); fetcher.now(); });
+    return () => { clearInterval(iv); off(); fetcher.stop(); say(false); api.call('phone.close', { session: id }).catch(() => {}); };
   }, [cur, id, fetcher]);
   const prev = useRef(s); useEffect(() => { if (cur && detailStale(prev.current, s)) fetcher.now(); prev.current = s; }, [s, cur, fetcher]);
   useEffect(() => { if (term !== 'ask' || asking) return undefined; const h = setTimeout(() => setTalkTerm(id, null), BACK_MS); return () => clearTimeout(h); }, [term, asking, id]);

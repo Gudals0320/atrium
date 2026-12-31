@@ -203,20 +203,36 @@ const PANE_ROWS = 3;
 export function PaneQueue({ s }) {
   const t = useT();
   const all = useStore((st) => st.deliveries);
+  const edit = useDeliveryEditing();
   const list = useMemo(() => [...all.values()].filter((d) => d.sessionId === s.sessionId && d.status === 'queued').sort((a, b) => (a.seq ?? a.createdAt ?? 0) - (b.seq ?? b.createdAt ?? 0)), [all, s.sessionId]);
   const missing = list.some((d) => textOf(d, {}) == null);
   useEffect(() => { if (missing) fillDeliveryTexts(); }, [missing]);
+  const editId = edit.editing ? edit.editing.id : null;
+  const editGone = !!editId && !list.some((d) => d.deliveryId === editId);
+  useEffect(() => { if (editGone) edit.stopEdit(); }, [editGone]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!list.length) return null;
+  const shown = list.slice(0, PANE_ROWS);
+  if (editId && !shown.some((d) => d.deliveryId === editId)) {
+    const cur = list.find((d) => d.deliveryId === editId);
+    if (cur) shown.push(cur);
+  }
+  const hidden = list.length - shown.length;
   return (
     <div className="mt-tk-q" data-role="talk-queue" role="group" aria-label={t('deliveryQueue.groupLabel', { name: s.name, n: list.length })}>
-      {list.slice(0, PANE_ROWS).map((d) => (
-        <div key={d.deliveryId} data-delivery={d.deliveryId}>
-          <span title={`${deliveryText(d)}\n${textOf(d, {}) || ''}`}>{shortText(textOf(d, {}), 120) || t('deliveryQueue.chars', { n: d.chars || 0 })}</span>
-          <NowButton d={d} s={s} label={t('talks.sendNow')} />
-          <button type="button" className="mt-btn ghost small" data-action="delivery-cancel" onClick={() => api.call('delivery.cancel', { deliveryId: d.deliveryId }).catch((e) => toast(errText(e), 'error'))}>{t('common.cancel')}</button>
-        </div>
-      ))}
-      {list.length > PANE_ROWS ? <i>{t('talks.queueMore', { n: list.length - PANE_ROWS })}</i> : null}
+      {shown.map((d) => {
+        if (editId === d.deliveryId) {
+          return <DeliveryEdit key={d.deliveryId} d={{ ...d, name: d.name || s.name }} text={edit.editing.text} onDone={() => edit.stopEdit()} />;
+        }
+        return (
+          <div key={d.deliveryId} data-delivery={d.deliveryId} data-editing={d.editing ? '1' : undefined}>
+            <span title={`${deliveryText(d)}\n${textOf(d, {}) || ''}`}>{shortText(textOf(d, {}), 120) || t('deliveryQueue.chars', { n: d.chars || 0 })}</span>
+            <NowButton d={d} s={s} label={t('talks.sendNow')} />
+            <button type="button" className="mt-btn ghost small" data-action="delivery-edit" disabled={!!d.editing} onClick={() => edit.startEdit(d, 'pane')} title={t('deliveryEdit.editTitle')}>{t('deliveryEdit.edit')}</button>
+            <button type="button" className="mt-btn ghost small" data-action="delivery-cancel" onClick={() => api.call('delivery.cancel', { deliveryId: d.deliveryId }).catch((e) => toast(errText(e), 'error'))}>{t('common.cancel')}</button>
+          </div>
+        );
+      })}
+      {hidden > 0 ? <i>{t('talks.queueMore', { n: hidden })}</i> : null}
     </div>
   );
 }
