@@ -35,7 +35,7 @@ export function RecordPanel() {
   }, [view && view.unitId, view && view.file]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!view) return undefined;
-    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setRecordView(null); } };
+    const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('[data-role="md-wide-modal"]')) { e.stopPropagation(); setRecordView(null); } };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [view]);

@@ -297,8 +297,8 @@ function PcPanel({ c, useCard, Card }) {
   useLayoutEffect(() => { setList(listBox()); }, [vp.w, vp.h]); // eslint-disable-line react-hooks/exhaustive-deps
   const b = panelBox({ list, vw: vp.w, vh: vp.h });
   useEffect(() => {
-    const onKey = (e) => { if (e.key !== 'Escape' || getState().dialog) return; e.preventDefault(); e.stopImmediatePropagation(); closeConvoJump(); };
-    const onDown = (e) => { const el = e.target; if (!(el instanceof Element)) return; if (ref.current && ref.current.contains(el)) return; if (el.closest('[data-cj-host]') || el.closest('.mt-cj-btn')) return; closeConvoJump(); };
+    const onKey = (e) => { if (e.key !== 'Escape' || getState().dialog || document.querySelector('[data-role="md-wide-modal"]')) return; e.preventDefault(); e.stopImmediatePropagation(); closeConvoJump(); };
+    const onDown = (e) => { const el = e.target; if (!(el instanceof Element)) return; if (ref.current && ref.current.contains(el)) return; if (el.closest('[data-cj-host]') || el.closest('.mt-cj-btn') || el.closest('[data-role="md-wide-modal"]')) return; closeConvoJump(); };
     window.addEventListener('keydown', onKey, true); window.addEventListener('mousedown', onDown, true);
     return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('mousedown', onDown, true); };
   }, []);

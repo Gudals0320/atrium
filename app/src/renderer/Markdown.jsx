@@ -82,7 +82,7 @@ function WideModal({ title, extra, onClose, children }) {
   return createPortal(
     <div className="mt-md-wide-bg nodrag" data-role="md-wide-modal"
       onPointerDown={(e) => { bgDown.current = e.target === e.currentTarget; e.stopPropagation(); }}
-      onPointerMove={stop} onPointerUp={stop} onPointerCancel={stop} onMouseDown={stop} onWheel={stop}
+      onPointerMove={stop} onPointerUp={stop} onPointerCancel={stop} onMouseDown={stop} onDoubleClick={stop} onWheel={stop}
       onClick={(e) => { e.stopPropagation(); if (bgDown.current && e.target === e.currentTarget) closeRef.current(); bgDown.current = false; }}>
       <div className="mt-md-wide-dlg rv-ans" role="dialog" aria-modal="true" aria-label={title}>
         <div className="mt-md-wide-head">

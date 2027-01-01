@@ -144,4 +144,15 @@ test('불변식: ko·en 사전 키, read.css 공용 스타일(모바일 포함),
   assert.match(talksCss, /\.mt-tk-unexpand\b/);
   assert.match(talksCss, /html\[data-work-light="off"\]\s+\.mt-tk-pane/);
   assert.match(talksCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*\.mt-tk-pane\s*\{\s*transition:\s*none;/);
+
+  // QA 1라운드 회귀 불변식(F1·F2·F3): DocViewer(9500) 위 z-index, Records·ConvoJump 모달 가드, MemoNode onDoubleClick 차단
+  const zMatch = readCss.match(/\.mt-md-wide-bg\s*\{[^}]*z-index:\s*(\d+)/);
+  assert.ok(zMatch && Number(zMatch[1]) > 9500, 'WideModal z-index는 DocViewer(9500)보다 높아야 한다');
+  const recordsJsx = fs.readFileSync(path.join(ROOT, 'src/renderer/Records.jsx'), 'utf8');
+  assert.match(recordsJsx, /querySelector\('\[data-role="md-wide-modal"\]'\)/);
+  const convoJumpJsx = fs.readFileSync(path.join(ROOT, 'src/renderer/ConvoJump.jsx'), 'utf8');
+  assert.match(convoJumpJsx, /querySelector\('\[data-role="md-wide-modal"\]'\)/);
+  assert.match(convoJumpJsx, /closest\('\[data-role="md-wide-modal"\]'\)/);
+  const markdownJsx = fs.readFileSync(path.join(ROOT, 'src/renderer/Markdown.jsx'), 'utf8');
+  assert.match(markdownJsx, /data-role="md-wide-modal"[\s\S]*onDoubleClick=\{stop\}/);
 });
