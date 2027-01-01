@@ -13,7 +13,7 @@
 // - 에이전트용 명령은 없다
 import fs from 'node:fs';
 import { compactOpen, deriveState } from './state.mjs';
-import { claudeInputBox, claudeDetailView, claudeSuggestion, agyInputBox } from './screen.mjs';
+import { claudeInputBox, claudeDetailView, claudeSuggestion, agyInputBox, agyDialogOf, stripInputNoise } from './screen.mjs';
 import { compactBlocks } from './delivery.mjs';
 import { boxShown } from './stop-turn.mjs';
 import { keysBy } from './keys.mjs';
@@ -29,9 +29,19 @@ const bare = (s) => String(s ?? '').replace(/\s+/g, '');
 const FOLDED = /\[(?:Pasted text|\.{3}Truncated text) #\d+[^\]]*\]/g;
 const ENDED = ['confirmed', 'failed', 'cancelled', 'unconfirmed'];
 const RUNNING = /\besc to (?:interrupt|cancel)\b/i;
+const SPIN_RE = /^\s*[\u2800-\u28ff]\s/;
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const halt = (why) => Object.assign(new Error(why), { why });
 const isAgy = (s) => (s && s.kind) === 'agy';
+// AGY 화면이 실제로 턴 실행 중이거나 창이 떠 있는가(입력 칸 위·하단 돌개, esc to cancel/interrupt, 대화 창)
+function agyScreenBusy(screen, box) {
+  const full = (ls) => ls.filter((l) => l.trim());
+  const lines = full(String(screen || '').split('\n'));
+  const dialog = agyDialogOf(screen);
+  return lines.slice(-4).some((l) => RUNNING.test(l))
+    || [...full((box && box.above) || []).slice(-3), ...lines.slice(-12)].some((l) => SPIN_RE.test(l))
+    || (dialog != null && dialog !== 'choice');
+}
 
 // 이 세션에서 할 수 있는가(종류만). 창의 연필은 read-view.mjs mine까지 본다
 export const canTake = (s) => {
@@ -152,10 +162,16 @@ export class TakeBack {
   // ok(화면)이 참인 값을 줄 때까지 본다 | null
   async until(h, ms, ok) { const t = Date.now(); for (;;) { const r = await ok(await this.look(h)); if (r) return r; if (Date.now() - t >= ms) return null; await this.sleep(this.L.poll); } }
   async wait(h, ms, ok) { const t = Date.now(); while (!ok()) { if (Date.now() - t >= ms) return false; await this.sleep(this.L.poll); this.live(h); } return true; }
-  // 입력 칸 { found, text }. 흐린 제안 글은 빈 칸이다
+  // 입력 칸 { found, text }. 흐린 제안 글은 빈 칸이다. AGY는 DECRPM·마우스 찌꺼기를 떼고 debris·rawText를 함께 돌려준다
   async box(h, screen = null) {
     const t = screen ?? (await this.look(h));
-    if (isAgy(h.s)) return boxShown('agy', t) && !agyRewindOpen(t) ? agyInputBox(t) : { found: false, text: '' };
+    if (isAgy(h.s)) {
+      if (!boxShown('agy', t) || agyRewindOpen(t)) return { found: false, text: '', debris: false, rawText: '' };
+      const b = agyInputBox(t);
+      if (!b.found) return { ...b, debris: false, rawText: '' };
+      const { text, debris } = stripInputNoise(b.text);
+      return { ...b, text, debris, rawText: b.text };
+    }
     const x = boxShown('claude', t) && !vimShown(t) && !rewindPage(t) ? claudeInputBox(t) : { found: false, text: '' };
     if (!x.found || !x.text) return x;
     let sug = null; try { sug = claudeSuggestion(await this.b.adapter.readScreen(h.s.paneId, { source: 'visible', format: 'ansi' })); } catch {}
@@ -272,6 +288,7 @@ export class TakeBack {
     let list = agyRewindList(x);
     if (!list) {
       const box = await this.box(h, x); if (!box.found || box.text) throw halt('screen');
+      if (box.debris) await this.clearAgyDebris(h);
       h.opened = true;
       await this.b.adapter.sendText(h.s.paneId, '/rewind');
       await this.sleep(L.poll);
@@ -296,8 +313,27 @@ export class TakeBack {
     await this.key(h, 'enter');
     const seen = await this.until(h, L.box, async (t) => { if (agyRewindOpen(t)) return false; const bx = await this.box(h, t); return bx.found && boxIs(bx.text, h.old, { folded: true }) && t; });
     if (!seen) throw halt('not_seen');
+    h.rewound = true;
     if (this.view.invalidateAgy) this.view.invalidateAgy(h.s, h.seq);
     return true;
+  }
+  // AGY /rewind 입력 전 입력 칸에 DECRPM·마우스 찌꺼기만 남아 있으면 End→Ctrl+U로 비워 '7;1$y/rewind'가 되지 않게 한다
+  async clearAgyDebris(h) {
+    const stepWait = Math.min(this.L.page, Math.max(this.L.poll * 4, 200));
+    for (let i = 0; i < 4; i++) {
+      if (i > 0) await this.key(h, 'backspace');
+      await this.key(h, 'end');
+      await this.key(h, 'ctrl+u');
+      const next = await this.until(h, stepWait, async (t) => {
+        const bx = await this.box(h, t);
+        if (!bx.found) return null;
+        if (bx.text) return bx;
+        return !bx.debris ? bx : null;
+      });
+      if (next && next.text) throw halt('draft');
+      if (next && !next.debris) return;
+    }
+    throw halt('screen');
   }
   // 읽은 목록을 v에 더한다. v.rows[k]: 아래에서 k번째 줄(0은 현재), v.on: 고른 줄, v.all: 온 길이(모르면 null)
   // on: 고른 줄의 자리(눌러서 센 것). 줄 하나만 보이는 낮은 화면은 이것으로만 안다
@@ -340,11 +376,30 @@ export class TakeBack {
   // - AGY(1.6.7 실측): Ctrl+C는 입력 칸을 비우지 않는다(Go back / dismiss). Ctrl+U가 현재 줄을 비우므로,
   //   여러 줄 글은 End→Ctrl+U로 줄을 비우고 Backspace로 앞 줄과 이어 빈 칸이 될 때까지 반복한다.
   async clear(h, text = h.old) {
-    this.calm(h, { idle: true });
-    const start = await this.box(h);
+    let start = null;
+    if (isAgy(h.s) && h.at === 'taken') {
+      // AGY /rewind 화면 갱신 직후 hc 상태가 잠깐 working으로 남아 있을 수 있어 바로 new_turn으로 거절하지 않고 가라앉기를 기다린다
+      await this.wait(h, this.L.page, () => { const st = this.state(h.s); return !!st.why || !st.working; });
+      const x = this.state(h.s);
+      if (x.why) throw halt(x.why);
+      if (x.working) {
+        // hc가 working을 오래 유지해도, 새 턴 징후(입력 칸 사라짐·돌개·esc to cancel·창·기록 증가)가 없고
+        // 방금 되돌린 옛 글이 입력 칸에 그대로 있으면 안전하게 비우기를 이어 간다
+        const scr = await this.look(h);
+        start = await this.box(h, scr);
+        if (!start.found || agyScreenBusy(scr, start) || !boxIs(start.text, text, { folded: true })) throw halt('new_turn');
+        const rec = await this.view.tail(h.s);
+        this.live(h);
+        if (!rec || rec.rec !== h.rec || rec.msgs.some((m) => (h.rewound ? m.seq >= h.seq : m.seq > h.seq))) throw halt('new_turn');
+      }
+    } else {
+      this.calm(h, { idle: true });
+    }
+    if (!start) start = await this.box(h);
     if (!boxIs(start.text, text, { folded: true })) throw halt('box');
     if (isAgy(h.s)) {
-      let prev = start.text;
+      const cur = (x) => (x.rawText != null ? x.rawText : x.text);
+      let prev = cur(start);
       const deadline = Date.now() + this.L.page * 3;
       const stepWait = Math.min(this.L.page, Math.max(this.L.poll * 4, 200));
       for (let i = 0; i < 64 && Date.now() < deadline; i++) {
@@ -353,10 +408,11 @@ export class TakeBack {
         await this.key(h, 'ctrl+u');
         const next = await this.until(h, stepWait, async (t) => {
           const x = await this.box(h, t);
-          return x.found && (!x.text || x.text !== prev) ? x : null;
+          const r = cur(x);
+          return x.found && (!r || r !== prev) ? x : null;
         });
-        if (next && !next.text) return;
-        if (next) prev = next.text;
+        if (next && !cur(next)) return;
+        if (next) prev = cur(next);
       }
       throw halt('box');
     }

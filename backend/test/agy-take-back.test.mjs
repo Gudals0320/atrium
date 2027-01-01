@@ -235,6 +235,7 @@ function fakeAgy({ box = '', limits = {} } = {}) {
   const prompts = []; // { idx, text }
   const f = {
     b, s, db, dir, file, box, page: null, sel: 0, keys: [], texts: [], sent: [], wrongList: false,
+    hideBox: false, footer: '  Gemini Hydrogen (Low) | Context 6%', onRewindEnter: null,
     prompt(text) {
       const idx = nextIdx++;
       ins.run(idx, 14, agyUser(clock, text));
@@ -262,8 +263,9 @@ function fakeAgy({ box = '', limits = {} } = {}) {
         }).join('\n\n');
         return `● 답\n\n${RULE}\n> \n${RULE}\nRewind Conversation\n\n${body}\n\nKeyboard: ↑/↓ navigate  enter select  esc cancel\n\n  Gemini Hydrogen (Low) | Context 6%`;
       }
+      if (f.hideBox) return `● 답\n\n⣻ Generating...\n${f.footer}`;
       const boxLines = String(f.box || '').split('\n').map((l, i) => (i === 0 ? `> ${l}` : `  ${l}`)).join('\n');
-      return `● 답\n\n${RULE}\n${boxLines}\n${RULE}\n  Gemini Hydrogen (Low) | Context 6%`;
+      return `● 답\n\n${RULE}\n${boxLines}\n${RULE}\n${f.footer}`;
     },
     close() {
       try { b.queue && b.queue.stop && b.queue.stop(); } catch {}
@@ -297,6 +299,7 @@ function fakeAgy({ box = '', limits = {} } = {}) {
               }
             }
             f.page = null;
+            if (f.onRewindEnter) f.onRewindEnter();
           }
           continue;
         }
@@ -495,5 +498,159 @@ test('AGY 터미널 직접 /rewind 회귀(P1): syncAgy shrunk 시 ReadView 이�
     assert.equal(r2.ok, true);
     assert.equal(r2.messages.some((m) => m.role === 'tool_result' && m.toolUseId === 'tc-1'), true, '되돌리기 이전의 정상 tool_result가 증발하면 안 된다');
     assert.equal(r2.messages.some((m) => m.text === '넷째 질문'), false);
+  } finally { f.close(); }
+});
+
+test('AGY /rewind Enter 직후 hc가 일시적으로 working이었다가 ready로 돌아와도 new_turn 없이 완료된다', async () => {
+  const f = fakeAgy({ limits: { poll: 5, page: 120 } });
+  let timer = null;
+  try {
+    f.prompt('첫 질문');
+    f.answer('첫 답');
+    const seq2 = f.prompt('고칠 질문');
+    f.answer('둘째 답');
+
+    // /rewind Enter 직후 화면 재그리기 때문에 hc가 잠깐 working으로 튀었다가 35ms 뒤 idle로 가라앉는 실측 재현
+    // (working 동안 esc to cancel을 함께 걸어 장기 working 폴백이 아닌 wait 대기 경로를 실제로 거쳤음을 검증)
+    const origFooter = f.footer;
+    f.onRewindEnter = () => {
+      applyTermStatus(f.s.rt, 'working');
+      f.footer = '  esc to cancel';
+      timer = setTimeout(() => {
+        f.footer = origFooter;
+        applyTermStatus(f.s.rt, 'idle');
+      }, 35);
+    };
+
+    const r = await f.view.read({ session: f.s.sessionId });
+    const res = await f.tb.run({ session: f.s.sessionId, rec: r.rec, seq: seq2, text: '고친 질문' });
+    assert.equal(res.ok, true);
+    assert.equal(res.confirmed, true);
+    assert.equal(f.s.rt.term.status, 'idle');
+    assert.deepEqual(f.sent, ['고친 질문']);
+  } finally {
+    if (timer) clearTimeout(timer);
+    f.close();
+  }
+});
+
+test('AGY /rewind 뒤 hc가 working을 오래 유지해도 새 턴 징후 없이 옛 글이 그대로면 안전하게 비우고 전송한다', async () => {
+  const f = fakeAgy({ limits: { poll: 5, page: 40 } });
+  try {
+    f.prompt('첫 질문');
+    f.answer('첫 답');
+    const seq2 = f.prompt('고칠 질문');
+    f.answer('둘째 답');
+
+    // L.page 동안 working이 풀리지 않지만, 입력 칸에는 되돌린 옛 글이 그대로 있고 새 턴 징후·기록 증가가 없음
+    f.onRewindEnter = () => {
+      applyTermStatus(f.s.rt, 'working');
+    };
+
+    const r = await f.view.read({ session: f.s.sessionId });
+    const res = await f.tb.run({ session: f.s.sessionId, rec: r.rec, seq: seq2, text: '다시 보낸 질문' });
+    assert.equal(res.ok, true);
+    assert.equal(res.confirmed, true);
+    assert.deepEqual(f.sent, ['다시 보낸 질문']);
+  } finally { f.close(); }
+});
+
+test('AGY /rewind 직후 진짜 새 턴이 시작되어 working이 지속되고 입력 칸이 사라지거나 기록이 늘면 new_turn으로 안전 거절한다', async () => {
+  // 1) 입력 칸이 사라지고 working 지속
+  const f1 = fakeAgy({ limits: { poll: 5, page: 80 } });
+  let timer1 = null;
+  try {
+    f1.prompt('첫 질문');
+    f1.answer('첫 답');
+    const seq2 = f1.prompt('고칠 질문');
+    f1.answer('둘째 답');
+
+    // seen 직후(15ms 뒤) 진짜 새 턴이 시작되어 입력 칸이 사라지고 돌개/working 상태가 지속되는 경우
+    f1.onRewindEnter = () => {
+      applyTermStatus(f1.s.rt, 'working');
+      timer1 = setTimeout(() => { f1.hideBox = true; }, 15);
+    };
+
+    const r = await f1.view.read({ session: f1.s.sessionId });
+    const res = await f1.tb.run({ session: f1.s.sessionId, rec: r.rec, seq: seq2, text: '새 질문' });
+    assert.equal(res.ok, false);
+    assert.equal(res.at, 'taken');
+    assert.equal(res.reason, 'new_turn');
+    assert.deepEqual(f1.sent, []);
+  } finally {
+    if (timer1) clearTimeout(timer1);
+    f1.close();
+  }
+
+  // 2) 입력 칸은 보이지만 기록 증가가 발생한 경우
+  const f2 = fakeAgy({ limits: { poll: 5, page: 80 } });
+  let timer2 = null;
+  try {
+    f2.prompt('첫 질문');
+    f2.answer('첫 답');
+    const seq2 = f2.prompt('고칠 질문');
+    f2.answer('둘째 답');
+
+    f2.onRewindEnter = () => {
+      applyTermStatus(f2.s.rt, 'working');
+      timer2 = setTimeout(() => { f2.prompt('다른 새 턴 질문'); }, 15);
+    };
+
+    const r = await f2.view.read({ session: f2.s.sessionId });
+    const res = await f2.tb.run({ session: f2.s.sessionId, rec: r.rec, seq: seq2, text: '새 질문' });
+    assert.equal(res.ok, false);
+    assert.equal(res.at, 'taken');
+    assert.equal(res.reason, 'new_turn');
+    assert.deepEqual(f2.sent, []);
+  } finally {
+    if (timer2) clearTimeout(timer2);
+    f2.close();
+  }
+
+  // 3) 입력 칸은 보이지만 화면에 esc to cancel이 떠 있어 새 턴 실행 중인 경우
+  const f3 = fakeAgy({ limits: { poll: 5, page: 80 } });
+  try {
+    f3.prompt('첫 질문');
+    f3.answer('첫 답');
+    const seq2 = f3.prompt('고칠 질문');
+    f3.answer('둘째 답');
+
+    f3.onRewindEnter = () => {
+      applyTermStatus(f3.s.rt, 'working');
+      f3.footer = '  esc to cancel';
+    };
+
+    const r = await f3.view.read({ session: f3.s.sessionId });
+    const res = await f3.tb.run({ session: f3.s.sessionId, rec: r.rec, seq: seq2, text: '새 질문' });
+    assert.equal(res.ok, false);
+    assert.equal(res.at, 'taken');
+    assert.equal(res.reason, 'new_turn');
+    assert.deepEqual(f3.sent, []);
+  } finally { f3.close(); }
+});
+
+test('AGY 입력 칸에 DECRPM 찌꺼기(7;1$y·26;2$y)만 있으면 draft로 오인하지 않고 비운 뒤 /rewind를 정상 실행한다', async () => {
+  const f = fakeAgy({ box: '7;1$y 26;2$y' });
+  try {
+    f.prompt('첫 질문');
+    f.answer('첫 답');
+    const seq2 = f.prompt('오타 질문');
+    f.answer('오타 답');
+
+    // 되돌아온 옛 글 앞에 DECRPM 찌꺼기가 한 줄 더 섞여 있어도 clear()가 찌꺼기까지 완전히 비워야 한다
+    f.onRewindEnter = () => {
+      f.box = '7;1$y\n오타 질문';
+    };
+
+    const r = await f.view.read({ session: f.s.sessionId });
+    const res = await f.tb.run({ session: f.s.sessionId, rec: r.rec, seq: seq2, text: '고친 질문' });
+    assert.equal(res.ok, true);
+    assert.equal(res.confirmed, true);
+    assert.deepEqual(f.sent, ['고친 질문']);
+    assert.equal(f.box, '', 'clear() 뒤 DECRPM 찌꺼기까지 입력 칸이 완전히 비워져야 한다');
+    // /rewind 치기 전에 End→Ctrl+U가 먼저 눌렸는지 확인
+    const firstCtrlU = f.keys.indexOf('ctrl+u');
+    assert.ok(firstCtrlU >= 0 && f.keys[firstCtrlU - 1] === 'end', '/rewind 전 찌꺼기를 End→Ctrl+U로 비워야 한다');
+    assert.ok(f.texts.includes('/rewind'));
   } finally { f.close(); }
 });
