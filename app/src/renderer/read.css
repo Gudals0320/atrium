@@ -59,15 +59,39 @@
 /* 문장 속의 굵은 글은 한 단계만 짙다(글꼴은 굵기가 이어진 Pretendard·Geist. 550 아래는 배율 1 화면에서 글자마다 굵기가 고르지 않다). 맨 앞의 이름표(.rv-lb)는 조금 더 */
 .rv-ans strong { font-weight: 600; color: inherit; } .rv-ans strong.rv-lb, .rv-ans th strong { font-weight: 680; }
 .rv-ans .mt-md :is(h1, h2) + :is(h3, h4, .rv-bhp) { margin-top: .5em; } .rv-ans .mt-md > :first-child { margin-top: 0; }
-.rv-ans code { font-family: var(--font-mono); font-size: .88em; background: rgba(255, 250, 235, .07); padding: 1px 5px; border-radius: 4px; }
+.rv-ans code { font-family: var(--font-mono); font-size: .86em; line-height: 1.35; background: rgba(255, 250, 235, .07); padding: .12em .4em .14em; vertical-align: .03em; border-radius: 5px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .rv-ans .mt-md-math { display: inline; } .rv-ans .mt-md-math math { font-size: 1.04em; }
 .rv-ans .mt-md-math-block { display: block; margin: 8px 0; padding: 6px 4px; overflow-x: auto; max-width: 100%; text-align: center; } .rv-ans .mt-md-math-block math { font-size: 1.12em; }
-.rv-ans .mt-md-code-wrap { position: relative; margin: 0 0 8px; }
-.rv-ans pre.mt-md-code { margin: 0 0 8px; padding: 9px 12px; overflow: auto; white-space: pre; border: 1px solid var(--panel-line); border-radius: 8px; background: var(--field-bg); line-height: 1.5; } .rv-ans .mt-md-code-wrap pre.mt-md-code { margin: 0; padding-right: 58px; } .rv-ans pre code { background: none; padding: 0; }
-.rv-ans .mt-md-copy { position: absolute; top: 6px; right: 6px; z-index: 1; padding: 2px 7px; border: 1px solid var(--panel-line-2); border-radius: 5px; background: var(--panel-2); color: var(--dim); font: 11px/1.35 var(--font-ui, inherit); cursor: pointer; opacity: .75; } .rv-ans .mt-md-code-wrap:hover .mt-md-copy, .rv-ans .mt-md-copy:hover, .rv-ans .mt-md-copy:focus-visible, .rv-ans .mt-md-copy.copied { opacity: 1; color: var(--text); } .rv-ans .mt-md-copy.copied { border-color: var(--ok); color: var(--ok); }
+/* 코드 블록: 상단 얇은 액션 바(.mt-md-code-head)로 버튼을 분리해 한 줄 코드도 글자와 겹치지 않게 한다 */
+.rv-ans .mt-md-code-wrap { margin: 0 0 8px; border: 1px solid var(--panel-line); border-radius: 8px; background: var(--field-bg); overflow: hidden; }
+.rv-ans .mt-md-code-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; padding: 3px 6px 3px 11px; border-bottom: 1px solid var(--panel-line); background: color-mix(in srgb, var(--panel-2) 72%, var(--field-bg)); user-select: none; -webkit-user-select: none; }
+.rv-ans .mt-md-lang { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 11px; line-height: 1.3; color: var(--dim); }
+.rv-ans .mt-md-acts { flex: none; display: inline-flex; align-items: center; gap: 5px; margin-left: auto; }
+.rv-ans pre.mt-md-code { margin: 0 0 8px; padding: 9px 12px; overflow: auto; white-space: pre; border: 1px solid var(--panel-line); border-radius: 8px; background: var(--field-bg); line-height: 1.5; }
+.rv-ans .mt-md-code-wrap pre.mt-md-code { margin: 0; border: 0; border-radius: 0; background: none; }
+.rv-ans pre code { background: none; padding: 0; font-size: inherit; line-height: inherit; vertical-align: baseline; border-radius: 0; }
+.rv-ans .mt-md-copy, .rv-ans .mt-md-act { padding: 2px 7px; border: 1px solid var(--panel-line-2); border-radius: 5px; background: var(--panel-2); color: var(--dim); font: 11px/1.35 var(--font-ui, inherit); cursor: pointer; white-space: nowrap; }
+.rv-ans .mt-md-copy:hover, .rv-ans .mt-md-copy:focus-visible, .rv-ans .mt-md-act:hover, .rv-ans .mt-md-act:focus-visible { color: var(--text); border-color: var(--text-2); }
+.rv-ans .mt-md-act.on { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent-text); }
+.rv-ans .mt-md-copy.copied { border-color: var(--ok); color: var(--ok); }
 .rv-ans blockquote { margin: 0 0 8px; padding: 0 0 0 12px; border-left: 3px solid var(--panel-line-2); color: var(--text-2); }
-/* 좁은 칸에서도 낱말을 자르지 않고 표가 옆으로 밀린다 */
-.rv-ans table { display: block; width: fit-content; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; border-collapse: collapse; margin: 0 0 8px; } .rv-ans th, .rv-ans td { border: 1px solid var(--panel-line-2); padding: 5px 10px; text-align: left; vertical-align: top; overflow-wrap: normal; word-break: keep-all; } .rv-ans td { min-width: 4em; } .rv-ans th { white-space: nowrap; } .rv-ans td code { white-space: nowrap; } .rv-ans th { background: var(--panel-2); }
+/* 좁은 칸에서도 낱말을 자르지 않고 표가 옆으로 밀린다. 넘칠 때만 우측 상단에 넓게 보기 버튼을 띄운다 */
+.rv-ans .mt-md-table-wrap { margin: 0 0 8px; max-width: 100%; }
+.rv-ans .mt-md-table-head { display: flex; justify-content: flex-end; align-items: center; margin-bottom: 4px; user-select: none; -webkit-user-select: none; }
+.rv-ans .mt-md-table-scroll { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+.rv-ans table { border-collapse: collapse; margin: 0 0 8px; } .rv-ans .mt-md-table-scroll > table { width: max-content; max-width: none; margin: 0; }
+.rv-ans th, .rv-ans td { border: 1px solid var(--panel-line-2); padding: 5px 10px; text-align: left; vertical-align: top; overflow-wrap: normal; word-break: keep-all; } .rv-ans td { min-width: 4em; } .rv-ans th { white-space: nowrap; } .rv-ans td code { white-space: nowrap; } .rv-ans th { background: var(--panel-2); }
+/* 넓게 보기 모달(Lightbox): 휴대폰·캔버스 카드 등 칸 확장이 없는 곳에서 전체 화면으로 코드·표를 본다 */
+.mt-md-wide-bg { position: fixed; inset: 0; z-index: 120; display: flex; align-items: center; justify-content: center; padding: calc(env(safe-area-inset-top) + 12px) calc(env(safe-area-inset-right) + 12px) calc(env(safe-area-inset-bottom) + 12px) calc(env(safe-area-inset-left) + 12px); background: rgb(0 0 0 / .68); }
+.mt-md-wide-dlg { width: min(100%, 1160px); max-height: 100%; display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--panel-line-2); border-radius: 12px; background: var(--panel); color: var(--text); font-family: var(--font-ui); font-size: 14.5px; line-height: 1.55; box-shadow: 0 18px 48px rgb(0 0 0 / .55); overflow: hidden; }
+.mt-md-wide-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--panel-line); background: var(--panel-2); user-select: none; -webkit-user-select: none; }
+.mt-md-wide-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.mt-md-wide-dlg .mt-md-copy, .mt-md-wide-dlg .mt-md-act { min-height: 28px; padding: 3px 10px; font-size: 12px; }
+.mt-md-wide-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px; touch-action: pan-x pan-y; -webkit-overflow-scrolling: touch; }
+.mt-md-wide-body > pre.mt-md-code { margin: 0; min-height: 100%; box-sizing: border-box; border: 1px solid var(--panel-line); border-radius: 8px; background: var(--field-bg); }
+.mt-md-wide-body > pre.mt-md-code.wrap { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+.mt-md-wide-body .mt-md-table-scroll { touch-action: pan-x pan-y; }
+.rv.phone .mt-md-copy, .rv.phone .mt-md-act { min-height: 28px; padding: 3px 9px; font-size: 12px; }
 .rv-ans hr { border: 0; border-top: 1px solid var(--panel-line-2); } .rv-ans a { color: var(--info); }
 /* 눌러 여는 경로와 주소(PathText.jsx) */
 .rv a.rv-path { color: inherit; text-decoration: underline; text-decoration-color: var(--dim); text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: pointer; } .rv a.rv-path:hover, .rv a.rv-path:focus-visible { color: var(--info); text-decoration-color: currentColor; }

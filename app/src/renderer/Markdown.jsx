@@ -1,9 +1,11 @@
 // 마크다운 보기(P6c: 출력 보기 I1, 메모 노드 I3). lib/markdown.js가 만든 나무를 React 요소로 그린다(HTML을 끼워 넣지 않는다).
 // 링크는 판 창 안에서 열지 않는다. P283: 누르면 open-link.js 규칙으로 연다(PC 창: 기본 브라우저, 원격 웹: 새 탭, http·https만). 감사 F 19: 가운데 누르기도 같은 길, 열 수 없는 대상은 href가 없다. 할 일 상자는 onToggle(차례, 참/거짓)을 주면 누를 수 있다(메모 노드, lib/markdown.js toggleTask).
-import { createContext, createElement, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, createElement, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { parseMarkdown, boldHead, plainText } from './lib/markdown.js';
 import { parseLatex } from './lib/math.js';
 import { copyText } from './lib/copy-text.js';
+import { hasHorizontalOverflow } from './lib/md-wide.js';
 import { useT } from './lib/i18n.js';
 import { openLink } from './open-link.js';
 import { markdownHref } from './lib/links.js'; // 감사 F 19
@@ -22,6 +24,9 @@ function Link({ n, children }) {
 export const TextPiece = createContext(null);
 // http 주소가 아닌 링크를 그리는 것({ href, children }). 에이전트는 만든 파일을 [이름](경로)로 적는다. 없으면 보통 링크(누르면 열 수 없다고 알린다)
 export const HrefPiece = createContext(null);
+// 넓은 코드 블록·표 확장 컨텍스트({ expanded, activeKey, toggle(blockKey) }).
+// PC 내 대화(MyTalks.jsx)가 제공하면 칸 자체를 일시 확장하고, 없으면(휴대폰·캔버스 카드 등) 전체 화면 확장 모달로 연다.
+export const MarkdownExpandContext = createContext(null);
 
 // LaTeX 수식을 React MathML 요소로 그린다(HTML 문자열을 끼워 넣지 않는다. TextPiece 경로 링크 대상에서 뺀다)
 function renderMath(node, key) {
@@ -35,11 +40,75 @@ function MathView({ text, display = false }) {
   return <span className={display ? 'mt-md-math-block' : 'mt-md-math'} data-math={text}>{renderMath(tree)}</span>;
 }
 
-// 코드 블록 우측 상단 복사 버튼. pre가 가로 스크롤돼도 버튼은 래퍼 우측 상단에 고정된다
-function CodeBlock({ lang, text }) {
-  const P = useContext(TextPiece);
+// 요소의 가로 오버플로우(scrollWidth > clientWidth + 2)를 ResizeObserver로 감지한다
+function useOverflow(ref, dep) {
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const check = () => {
+      const next = hasHorizontalOverflow(el.scrollWidth, el.clientWidth);
+      setOver((prev) => (prev === next ? prev : next));
+    };
+    check();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro.disconnect();
+  }, [ref, dep]);
+  return over;
+}
+
+// 휴대폰·캔버스 카드 등 칸 확장 컨텍스트 밖에서 여는 넓게 보기 모달(Lightbox)
+function WideModal({ title, extra, onClose, children }) {
   const t = useT();
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const bgDown = useRef(false);
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape' && !e.isComposing) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+  if (typeof document === 'undefined') return null;
+  const stop = (e) => e.stopPropagation();
+  return createPortal(
+    <div className="mt-md-wide-bg nodrag" data-role="md-wide-modal"
+      onPointerDown={(e) => { bgDown.current = e.target === e.currentTarget; e.stopPropagation(); }}
+      onPointerMove={stop} onPointerUp={stop} onPointerCancel={stop} onMouseDown={stop} onWheel={stop}
+      onClick={(e) => { e.stopPropagation(); if (bgDown.current && e.target === e.currentTarget) closeRef.current(); bgDown.current = false; }}>
+      <div className="mt-md-wide-dlg rv-ans" role="dialog" aria-modal="true" aria-label={title}>
+        <div className="mt-md-wide-head">
+          <span className="mt-md-wide-title">{title}</span>
+          <div className="mt-md-acts">
+            {extra}
+            <button type="button" className="mt-md-act mt-md-wide-close nodrag" data-action="md-wide-close" onClick={onClose} title={t('common.close')} aria-label={t('common.close')}>{t('common.close')}</button>
+          </div>
+        </div>
+        <div className="mt-md-wide-body">{children}</div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+// 코드 블록: 상단 얇은 액션 바(.mt-md-code-head)로 언어·넓게 보기·복사 버튼을 분리해 코드 글자와 겹치지 않게 한다
+function CodeBlock({ lang, text, blockKey }) {
+  const P = useContext(TextPiece);
+  const expandCtx = useContext(MarkdownExpandContext);
+  const t = useT();
+  const preRef = useRef(null);
+  const over = useOverflow(preRef, text);
   const [copied, setCopied] = useState(false);
+  const [modal, setModal] = useState(false);
+  const [wrap, setWrap] = useState(false);
   const timer = useRef(null);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
   const onCopy = async (e) => {
@@ -49,11 +118,77 @@ function CodeBlock({ lang, text }) {
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => { setCopied(false); timer.current = null; }, 1500);
   };
-  const label = copied ? t('markdown.copied') : t('markdown.copy');
+  const isExpanded = !!(expandCtx && expandCtx.expanded);
+  const showExpand = over || (isExpanded && expandCtx.activeKey === blockKey);
+  const expandLabel = isExpanded ? t('markdown.collapse') : t('markdown.expand');
+  const copyLabel = copied ? t('markdown.copied') : t('markdown.copy');
+  const onExpand = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (expandCtx) expandCtx.toggle(blockKey);
+    else setModal(true);
+  };
+  const codeBody = P ? <P text={text} /> : text;
   return (
-    <div className="mt-md-code-wrap">
-      <button type="button" className={`mt-md-copy nodrag${copied ? ' copied' : ''}`} onClick={onCopy} title={label} aria-label={label}>{label}</button>
-      <pre className="mt-md-code" data-lang={lang || undefined}><code>{P ? <P text={text} /> : text}</code></pre>
+    <div className="mt-md-code-wrap" data-wide={over ? '1' : undefined}>
+      <div className="mt-md-code-head">
+        <span className="mt-md-lang">{lang || ''}</span>
+        <div className="mt-md-acts">
+          {showExpand ? <button type="button" className={`mt-md-act nodrag${isExpanded ? ' on' : ''}`} data-action="md-expand" onClick={onExpand} title={expandLabel} aria-label={expandLabel}>{expandLabel}</button> : null}
+          <button type="button" className={`mt-md-copy nodrag${copied ? ' copied' : ''}`} onClick={onCopy} title={copyLabel} aria-label={copyLabel}>{copyLabel}</button>
+        </div>
+      </div>
+      <pre ref={preRef} className="mt-md-code" data-lang={lang || undefined}><code>{codeBody}</code></pre>
+      {modal ? (
+        <WideModal title={lang || t('markdown.code')} onClose={() => setModal(false)} extra={(
+          <>
+            <button type="button" className={`mt-md-act nodrag${wrap ? ' on' : ''}`} data-action="md-wide-wrap" aria-pressed={wrap} onClick={() => setWrap((w) => !w)}>{t(wrap ? 'markdown.nowrap' : 'markdown.wrap')}</button>
+            <button type="button" className={`mt-md-copy nodrag${copied ? ' copied' : ''}`} data-action="md-wide-copy" onClick={onCopy} title={copyLabel} aria-label={copyLabel}>{copyLabel}</button>
+          </>
+        )}>
+          <pre className={`mt-md-code${wrap ? ' wrap' : ''}`} data-lang={lang || undefined}><code>{codeBody}</code></pre>
+        </WideModal>
+      ) : null}
+    </div>
+  );
+}
+
+function TableEl({ b }) {
+  return (
+    <table>
+      <thead><tr>{b.head.map((c, j) => <th key={j} style={{ textAlign: b.align[j] || undefined }}><Inline c={c} /></th>)}</tr></thead>
+      <tbody>{b.rows.map((r, ri) => <tr key={ri}>{r.map((c, j) => <td key={j} style={{ textAlign: b.align[j] || undefined }}><Inline c={c} /></td>)}</tr>)}</tbody>
+    </table>
+  );
+}
+
+// 표: 래퍼로 감싸 가로로 넘칠 때만 우측 상단에 넓게 보기 버튼을 표시한다
+function TableBlock({ b, blockKey }) {
+  const expandCtx = useContext(MarkdownExpandContext);
+  const t = useT();
+  const scrollRef = useRef(null);
+  const over = useOverflow(scrollRef, b);
+  const [modal, setModal] = useState(false);
+  const isExpanded = !!(expandCtx && expandCtx.expanded);
+  const showExpand = over || (isExpanded && expandCtx.activeKey === blockKey);
+  const expandLabel = isExpanded ? t('markdown.collapse') : t('markdown.expand');
+  const onExpand = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (expandCtx) expandCtx.toggle(blockKey);
+    else setModal(true);
+  };
+  return (
+    <div className="mt-md-table-wrap" data-wide={over ? '1' : undefined}>
+      {showExpand ? (
+        <div className="mt-md-table-head">
+          <button type="button" className={`mt-md-act nodrag${isExpanded ? ' on' : ''}`} data-action="md-expand" onClick={onExpand} title={expandLabel} aria-label={expandLabel}>{expandLabel}</button>
+        </div>
+      ) : null}
+      <div ref={scrollRef} className="mt-md-table-scroll"><TableEl b={b} /></div>
+      {modal ? (
+        <WideModal title={t('markdown.table')} onClose={() => setModal(false)}>
+          <div className="mt-md-table-scroll"><TableEl b={b} /></div>
+        </WideModal>
+      ) : null}
     </div>
   );
 }
@@ -75,17 +210,17 @@ function Inline({ c, lead = false }) {
   });
 }
 
-function Blocks({ blocks, onToggle, ctr, path = '', boldHeads = false }) {
+function Blocks({ blocks, onToggle, ctr, path = '', boldHeads = false, scope = '' }) {
   return blocks.map((b, i) => {
     const k = `${path}${i}`;
     if (b.t === 'h') { const H = `h${Math.min(6, b.level)}`; return <H key={k}><Inline c={b.c} /></H>; }
     const bh = boldHeads && b.t === 'p' ? boldHead(b, i < blocks.length - 1, blocks[i + 1]) : null; // 모양만 바꾼다: 같은 문단 안에 두어 복사한 글은 그대로다
     if (bh) return <p key={k} className="rv-bhp"><span className="rv-bh" role="heading" aria-level={3}><Inline c={bh.head} /></span><Inline c={bh.rest} /></p>;
     if (b.t === 'p') return <p key={k}><Inline c={b.c} lead /></p>;
-    if (b.t === 'code') return <CodeBlock key={k} lang={b.lang} text={b.text} />;
+    if (b.t === 'code') return <CodeBlock key={k} lang={b.lang} text={b.text} blockKey={`${scope}c:${k}`} />;
     if (b.t === 'math') return <MathView key={k} text={b.text} display />;
     if (b.t === 'hr') return <hr key={k} />;
-    if (b.t === 'quote') return <blockquote key={k}><Blocks blocks={b.c} onToggle={onToggle} ctr={ctr} path={`${k}.`} /></blockquote>;
+    if (b.t === 'quote') return <blockquote key={k}><Blocks blocks={b.c} onToggle={onToggle} ctr={ctr} path={`${k}.`} scope={scope} /></blockquote>;
     if (b.t === 'ul' || b.t === 'ol') {
       const L = b.t;
       return (
@@ -96,23 +231,22 @@ function Blocks({ blocks, onToggle, ctr, path = '', boldHeads = false }) {
               <li key={j} className={it.checked != null ? 'task' : undefined}>
                 {it.checked != null && <input type="checkbox" className="nodrag" data-task={n} checked={it.checked} readOnly={!onToggle} onChange={() => onToggle && onToggle(n, !it.checked)} />}
                 <Inline c={it.c} lead />
-                {it.sub.length > 0 && <Blocks blocks={it.sub} onToggle={onToggle} ctr={ctr} path={`${k}.${j}.`} />}
+                {it.sub.length > 0 && <Blocks blocks={it.sub} onToggle={onToggle} ctr={ctr} path={`${k}.${j}.`} scope={scope} />}
               </li>
             );
           })}
         </L>
       );
     }
-    if (b.t === 'table') return (
-      <table key={k}><thead><tr>{b.head.map((c, j) => <th key={j} style={{ textAlign: b.align[j] || undefined }}><Inline c={c} /></th>)}</tr></thead>
-        <tbody>{b.rows.map((r, ri) => <tr key={ri}>{r.map((c, j) => <td key={j} style={{ textAlign: b.align[j] || undefined }}><Inline c={c} /></td>)}</tr>)}</tbody></table>
-    );
+    if (b.t === 'table') return <TableBlock key={k} b={b} blockKey={`${scope}t:${k}`} />;
     return null;
   });
 }
 
 // boldHeads: 제목 대신 쓴 굵은 줄을 제목 모양으로(읽기 화면만, lib/markdown.js boldHead)
-export function Markdown({ text, className = '', onToggle, boldHeads = false }) {
+export function Markdown({ text, className = '', onToggle, boldHeads = false, scopeKey }) {
+  const uid = useId();
+  const scope = `${scopeKey != null ? scopeKey : uid}:`;
   const blocks = useMemo(() => parseMarkdown(text), [text]);
-  return <div className={`mt-md ${className}`}><Blocks blocks={blocks} onToggle={onToggle} ctr={{ n: 0 }} boldHeads={boldHeads} /></div>;
+  return <div className={`mt-md ${className}`}><Blocks blocks={blocks} onToggle={onToggle} ctr={{ n: 0 }} boldHeads={boldHeads} scope={scope} /></div>;
 }

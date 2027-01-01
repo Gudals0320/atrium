@@ -724,6 +724,12 @@ export default {
     openLink: '클릭하면 링크를 엽니다.',
     copy: '복사',
     copied: '복사됨',
+    expand: '넓게 보기',
+    collapse: '원래대로',
+    wrap: '줄바꿈',
+    nowrap: '줄바꿈 끄기',
+    code: '코드',
+    table: '표',
   },
   sidebar: {
     loadFail: '사이드바를 불러오지 못했습니다: {error}',

@@ -724,6 +724,12 @@ export default {
     openLink: 'Click to open the link',
     copy: 'Copy',
     copied: 'Copied',
+    expand: 'Wide view',
+    collapse: 'Restore',
+    wrap: 'Wrap',
+    nowrap: 'No wrap',
+    code: 'Code',
+    table: 'Table',
   },
   sidebar: {
     loadFail: 'Could not load the sidebar: {error}',

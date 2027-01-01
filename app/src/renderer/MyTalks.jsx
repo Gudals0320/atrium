@@ -34,6 +34,8 @@ import { wantsDesktopPaste, pastePathsText } from './lib/desktop-paste.js';
 import { isWeb, uploadFiles } from './web.js';
 import { useVoice, VoiceButton, VoiceInterim } from './Voice.jsx';
 import { ReadView } from './ReadView.jsx';
+import { MarkdownExpandContext } from './Markdown.jsx';
+import { widePaneGeometry, nextWidePane } from './lib/md-wide.js';
 import { TerminalView } from './TerminalView.jsx';
 import { InterruptedBanner } from './SessionExtras.jsx';
 import { NodeBoundary } from './ErrorBoundary.jsx';
@@ -125,10 +127,11 @@ function Talks() {
   const n = list.length, lay = guestLayout(n, W || 1440, rowsOf.flatMap((x, i) => (x.host ? [i] : []))), { per, cols, rows } = lay;
 
   const [focus, setFocusId] = useState(() => (talk.focus && ids.includes(talk.focus) ? talk.focus : ids[0] || null));
+  const [wide, setWide] = useState(null); // 일시 확장 중인 칸 { id, blockKey }
   const strip = useRef(null), tiles = useRef(new Map());
   // 화면이 있는 자리(f)에 올가미를 두고, 그만큼 단추를 밝힌다
   const cover = (f) => { const L = live.current, el = strip.current; if (!el) return; el.style.setProperty('--x', f.x); el.style.setProperty('--y', f.y); L.ids.forEach((id, i) => { const x = tiles.current.get(id); if (!x) return; const a = spot(i, L.cols); x.style.setProperty('--v', L.per === L.n ? 1 : +(coverOf(a.x, f.x, L.per).v * Math.max(0, 1 - Math.abs(a.y - f.y))).toFixed(3)); }); };
-  const live = useRef({}); Object.assign(live.current, { ids, per, n, cols, rows, focus, cover });
+  const live = useRef({}); Object.assign(live.current, { ids, per, n, cols, rows, focus, wide, cover });
   const sl = useSlider(live, strip, box, { n, per, cols, W, idKey, starKey, focusAt: ids.indexOf(focus) });
   useLayoutEffect(() => { sl.paint(); });
   const before = useRef(null); // 손님이 끼거나 빠지기 바로 앞의 자리(pane-slide.js)
@@ -142,7 +145,13 @@ function Talks() {
   const touch = useCallback((id) => { markSeen(id); enterSession(id); }, []);
   const settleOn = useCallback((id) => { clearTimeout(dwell.current); dwell.current = setTimeout(() => { if (live.current.focus === id && getState().talksOpen && document.hasFocus()) touch(id); }, DWELL_MS); }, [touch]);
   useEffect(() => () => clearTimeout(dwell.current), []);
-  const focusOn = useCallback((id) => { talk.focus = id; live.current.focus = id; setFocusId(id); if (getState().focusId !== id) setFocus(id); }, []);
+  const focusOn = useCallback((id) => { talk.focus = id; live.current.focus = id; setFocusId(id); setWide((cur) => nextWidePane(cur, { type: 'focus', id })); if (getState().focusId !== id) setFocus(id); }, []);
+  const toggleWide = useCallback((id, blockKey = null) => { setWide((cur) => nextWidePane(cur, { type: 'toggle', id, blockKey })); }, []);
+  const closeWide = useCallback(() => { setWide((cur) => nextWidePane(cur, { type: 'close' })); }, []);
+  // 올가미 드래그·슬라이드 시작 시 확장 칸 자동 복귀
+  useEffect(() => { if (sl.moving || sl.held) setWide((cur) => nextWidePane(cur, { type: 'move' })); }, [sl.moving, sl.held]);
+  // 칸 목록·자리·per가 바뀌어 확장 칸이 화면 밖이거나 1칸 모드가 되면 자동 복귀
+  useEffect(() => { setWide((cur) => nextWidePane(cur, { type: 'sync', ids, at: sl.at, per })); }, [idKey, sl.at, per]); // eslint-disable-line react-hooks/exhaustive-deps
   const [want, setWant] = useState(null); // 입력칸에 초점을 줄 칸 { id, k }. 눌러서 온 칸의 테두리도 잠깐 굵게 한다
   useEffect(() => {
     if (!want) return undefined;
@@ -184,18 +193,25 @@ function Talks() {
     if (left.length && !here.has(live.current.focus)) live.current.hush = Date.now() + HUSH_MS;
     if (left.length) putGuests(new Map([...guests].filter(([host]) => !left.some(([h]) => h === host)))); // 부모가 화면에서 빠졌거나 ★가 된 손님
   }, [rowsOf, guests]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Esc: 손님 칸에서 그 칸의 입력칸이 쓰지 않은 Esc면 닫는다. 메뉴와 창이 먼저 받는다
+  // Esc: 확장 중인 칸이 있으면 먼저 원래대로 접고, 아니면 손님 칸에서 그 칸의 입력칸이 쓰지 않은 Esc면 닫는다. 메뉴와 창이 먼저 받는다
   useEffect(() => {
     let busy = false;
-    const first = (e) => { if (e.key === 'Escape') busy = !!document.querySelector('.mt-menu, .mt-dropdown, .mt-qpop'); };
+    const first = (e) => { if (e.key === 'Escape') busy = !!document.querySelector('.mt-menu, .mt-dropdown, .mt-qpop, [data-role="md-wide-modal"]'); };
     const esc = (e) => {
       if (e.key !== 'Escape' || busy || e.defaultPrevented || e.isComposing || getState().dialog) return;
-      const el = e.target, pane = el && el.closest && el.closest('[data-talk]'); if ((!pane && el !== document.body) || (pane && el.closest('.xterm, .rv-edit, input'))) return;
+      const el = e.target;
+      if (live.current.wide) {
+        if (el && el.closest && el.closest('.xterm, .rv-edit')) return;
+        e.preventDefault();
+        closeWide();
+        return;
+      }
+      const pane = el && el.closest && el.closest('[data-talk]'); if ((!pane && el !== document.body) || (pane && el.closest('.xterm, .rv-edit, input'))) return;
       const host = hostOf(talk.guests, pane ? pane.dataset.talk : live.current.focus); if (host) { e.preventDefault(); closeGuest(host); }
     };
     window.addEventListener('keydown', first, true); window.addEventListener('keydown', esc);
     return () => { window.removeEventListener('keydown', first, true); window.removeEventListener('keydown', esc); };
-  }, [closeGuest]);
+  }, [closeGuest, closeWide]);
   // 초점 칸이 사라졌거나(빼기) 밀려나 안 보이면 가장 가까운 보이는 칸으로
   useEffect(() => {
     if (!n) return;
@@ -235,7 +251,7 @@ function Talks() {
     return () => window.removeEventListener('keydown', onKey, true);
   }, [goTo]);
 
-  const acts = useMemo(() => ({ goTo, touch, focusOn, openGuest, closeGuest }), [goTo, touch, focusOn, openGuest, closeGuest]);
+  const acts = useMemo(() => ({ goTo, touch, focusOn, openGuest, closeGuest, toggleWide, closeWide }), [goTo, touch, focusOn, openGuest, closeGuest, toggleWide, closeWide]);
   if (!n) return (
     <div className="mt-tk none" ref={box} data-role="talks" data-n="0">
       <div className="mt-tk-empty" data-role="talks-empty"><b>{t('talks.emptyHead')}</b><p>{t('talks.empty')}</p><button type="button" className="mt-btn primary" data-action="talks-add-first" onClick={() => setPicking(true)}>{t('talks.add')}</button></div>
@@ -254,10 +270,15 @@ function Talks() {
       <div className="mt-tk-view" ref={sl.view} onScroll={sl.onScroll} data-role="talks-view">
         <div className="mt-tk-row" style={{ gridTemplateColumns: `repeat(${cols}, ${100 / per}%)` }}>
           {/* 자리는 grid-row·grid-column으로 준다. DOM 자리를 옮기면 그 칸의 스크롤이 맨 위로 돌아간다 */}
-          {W > 0 && list.map((s, i) => [s, i]).sort((a, b) => (a[0].sessionId < b[0].sessionId ? -1 : 1)).map(([s, i]) => (
-            <Pane key={s.sessionId} x={i % cols} y={Math.floor(i / cols)} s={s} st={states[i]} card={cardOf[i]} more={cards.filter((d) => d.sessionId === s.sessionId && !d.deferred && (d.kind === 'decide' || d.kind === 'check')).length - 1} wk={workers.get(s.sessionId) || null} host={rowsOf[i].host || null} guest={rowsOf[i + 1] && rowsOf[i + 1].host ? rowsOf[i + 1].s.sessionId : null} gone={!!rowsOf[i].gone}
-              live={nearSlot(i, sl.at, per, cols) || nearSlot(i, sl.to, per, cols) || (i >= sl.lo && i <= sl.hi)} shown={inSlot(i, sl.at, per) || (!sl.held && inSlot(i, sl.to, per))} away={!sl.moving && !inSlot(i, sl.at, per)} on={focus === s.sessionId} flash={want && want.flash && want.id === s.sessionId ? want.k : 0} acts={acts} />
-          ))}
+          {W > 0 && list.map((s, i) => [s, i]).sort((a, b) => (a[0].sessionId < b[0].sessionId ? -1 : 1)).map(([s, i]) => {
+            const geo = widePaneGeometry({ index: i, at: sl.at, per, viewWidth: W });
+            const isWide = !!(wide && wide.id === s.sessionId && geo.canExpand);
+            return (
+              <Pane key={s.sessionId} x={i % cols} y={Math.floor(i / cols)} s={s} st={states[i]} card={cardOf[i]} more={cards.filter((d) => d.sessionId === s.sessionId && !d.deferred && (d.kind === 'decide' || d.kind === 'check')).length - 1} wk={workers.get(s.sessionId) || null} host={rowsOf[i].host || null} guest={rowsOf[i + 1] && rowsOf[i + 1].host ? rowsOf[i + 1].s.sessionId : null} gone={!!rowsOf[i].gone}
+                live={nearSlot(i, sl.at, per, cols) || nearSlot(i, sl.to, per, cols) || (i >= sl.lo && i <= sl.hi)} shown={inSlot(i, sl.at, per) || (!sl.held && inSlot(i, sl.to, per))} away={!sl.moving && !inSlot(i, sl.at, per)} on={focus === s.sessionId} flash={want && want.flash && want.id === s.sessionId ? want.k : 0}
+                wide={isWide} wideBlock={isWide ? wide.blockKey : null} wideCan={geo.canExpand} wideW={isWide ? geo.width : 0} wideDx={isWide ? geo.shiftX : 0} acts={acts} />
+            );
+          })}
         </div>
       </div>
     </div>
@@ -462,14 +483,16 @@ function TalkMenu({ s, st, host = null, acts, onClose }) {
 }
 
 // ---------- 칸 ----------
-const Pane = memo(function Pane({ x, y, s, st, card, more, wk, live, shown, away, on, flash, host, guest, gone, acts }) {
+const Pane = memo(function Pane({ x, y, s, st, card, more, wk, live, shown, away, on, flash, host, guest, gone, wide, wideBlock, wideCan, wideW, wideDx, acts }) {
   const t = useT();
   const id = s.sessionId, [menu, setMenu] = useState(false), term = usePaneTerm(id);
+  const expandCtx = useMemo(() => (wideCan ? { expanded: wide, activeKey: wideBlock, toggle: (bk) => acts.toggleWide(id, bk) } : null), [wideCan, wide, wideBlock, acts, id]);
   return (
-    <section className={`mt-tk-pane ${st.k}${on ? ' on' : ''}${host ? ' guest' : ''}`} data-host={host ? host.name : undefined} style={{ gridColumn: x + 1, gridRow: y + 1 }} data-first={x ? undefined : '1'} inert={away} data-talk={id} data-name={s.name} data-state={st.k} data-live={live ? '1' : undefined} aria-label={host ? t('talks.guest.of', { a: host.name, b: s.name }) : `${s.name} ${wsName(s.workspaceKey)}`}
+    <section className={`mt-tk-pane ${st.k}${on ? ' on' : ''}${host ? ' guest' : ''}${wide ? ' wide' : ''}`} data-host={host ? host.name : undefined} data-wide={wide ? '1' : undefined} style={{ gridColumn: x + 1, gridRow: y + 1, ...(wide ? { '--wide-w': `${wideW}px`, '--wide-dx': `${wideDx}px` } : {}) }} data-first={x ? undefined : '1'} inert={away} data-talk={id} data-name={s.name} data-state={st.k} data-live={live ? '1' : undefined} aria-label={host ? t('talks.guest.of', { a: host.name, b: s.name }) : `${s.name} ${wsName(s.workspaceKey)}`}
       onPointerDown={(e) => { if (e.target.closest('.mt-tk-ph button, .mt-menu')) return; acts.focusOn(id); acts.touch(id); }} onWheel={(e) => { if (!e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) acts.touch(id); }} onFocusCapture={() => acts.focusOn(id)} onKeyDownCapture={(e) => { if (!MODS.has(e.key)) lastKey = { id, at: Date.now() }; }}>
       <header className="mt-tk-ph">
         {host ? <><RoleIcon s={s} /><span className="hs">@{host.name} ›</span><b className="nm">@{s.name}</b><span className="pj" data-role="talk-guest-note">{gone ? t('talks.guest.gone') : ''}</span></> : <><Logo s={s} /><b className="nm">{s.name}</b><span className="pj">{wsName(s.workspaceKey)}</span></>}<Workers w={wk} />{st.k === 'bg' ? <span className="mt-tk-bg" data-role="talk-bg" title={bgTip(st, t)}><i className="mt-tk-dot bg" /><span>{t('talks.st.bg')}</span></span> : termShown(s, term) ? <BgBadge s={s} t={t} /> : null}
+        {wide ? <button type="button" className="mt-tk-unexpand" data-action="talk-unexpand" title={t('markdown.collapse')} onClick={() => acts.closeWide()}>{t('markdown.collapse')}</button> : null}
         {st.k === 'done' ? <button type="button" className="mt-tk-ok" data-action="talk-ok" title={t('talks.okTitle')} onClick={() => settle(id)}><span className="w">{t('talks.st.done')}</span><b>{t('talks.ok')}</b></button> : null}
         {s.state === 'sleeping' && reads(s) ? <button type="button" className="mt-tk-wake" data-action="talk-wake" disabled={!!s.waking} title={t('talks.wakeTitle')} onClick={() => wakeSession(id)}><Icon name="moon" /><span>{t(s.waking ? 'read.waking' : 'talks.menu.wake')}</span></button> : null}
         {host && !gone ? <button type="button" className="mt-tk-card" data-action="talk-guest-canvas" title={t('talks.menu.canvas')} aria-label={t('talks.menu.canvas')} onClick={() => toCard(id)}><Icon name="spot" /><span>{t('talks.menu.canvas')}</span></button> : null}
@@ -477,7 +500,7 @@ const Pane = memo(function Pane({ x, y, s, st, card, more, wk, live, shown, away
         {host ? <button type="button" className="mt-tk-more" data-action="talk-guest-close" aria-label={t('talks.guest.close')} title={t('talks.guest.closeTitle')} onClick={() => acts.closeGuest(host.sessionId)}><Icon name="x" /></button> : null}
         {menu ? <TalkMenu s={s} st={st} host={host} acts={acts} onClose={() => setMenu(false)} /> : null}
       </header>
-      {live ? <NodeBoundary id={id} label="talk" compact><Talk s={s} st={st} card={card} more={more} shown={shown} guest={guest} mine={!!host} gone={gone} acts={acts} /></NodeBoundary> : null}
+      {live ? <NodeBoundary id={id} label="talk" compact><MarkdownExpandContext.Provider value={expandCtx}><Talk s={s} st={st} card={card} more={more} shown={shown} guest={guest} mine={!!host} gone={gone} acts={acts} /></MarkdownExpandContext.Provider></NodeBoundary> : null}
       <div className="mt-tk-big" data-role="talk-big" aria-hidden="true"><div><b>{s.name}</b><small><i className={`mt-tk-dot ${st.k}`} />{wsName(s.workspaceKey)}</small></div></div>
       {flash ? <i key={flash} className="mt-tk-flash" data-role="talk-flash" aria-hidden="true" /> : null}
     </section>
