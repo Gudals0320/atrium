@@ -6,7 +6,7 @@ import path from 'node:path';
 import { registerHooks } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
-import { hasHorizontalOverflow, widePaneGeometry, nextWidePane, WIDE_MAX_PX } from '../src/renderer/lib/md-wide.js';
+import { hasHorizontalOverflow, widePaneGeometry, nextWidePane, computeAnchorScrollTop, isRectVisibleInContainer, WIDE_MAX_PX } from '../src/renderer/lib/md-wide.js';
 import ko from '../src/renderer/locales/ko.js';
 import en from '../src/renderer/locales/en.js';
 
@@ -122,6 +122,47 @@ test('Markdown.jsx: 코드 블록 헤더 바 분리, 표 래퍼, 확장 컨텍�
     ),
   );
   assert.equal((hWide.match(/data-action="md-expand"/g) || []).length, 1, '같은 칸의 다른 메시지 블록과 activeKey가 충돌하지 않는다');
+  assert.match(hWide, /class="mt-md-code-wrap"[^>]*data-wide-block="m1:c:1"/);
+  assert.match(hWide, /class="mt-md-table-wrap"[^>]*data-wide-block="m1:t:2"/);
+});
+
+test('computeAnchorScrollTop: 정상 보정, 음수 클램프(0), scale 보정 및 비정상 값 가드', () => {
+  // 확장으로 위쪽 높이가 줄어 anchorTop이 위로 올라간 경우 -> scrollTop 감소
+  assert.equal(computeAnchorScrollTop({ scrollTop: 500, anchorTop: 150, listTop: 100, savedOffset: 200 }), 350);
+  // 복귀로 위쪽 높이가 늘어 anchorTop이 아래로 내려간 경우 -> scrollTop 증가
+  assert.equal(computeAnchorScrollTop({ scrollTop: 350, anchorTop: 450, listTop: 100, savedOffset: 200 }), 500);
+  // 변화 없음
+  assert.equal(computeAnchorScrollTop({ scrollTop: 400, anchorTop: 300, listTop: 100, savedOffset: 200 }), 400);
+  // 음수 결과는 0으로 클램프
+  assert.equal(computeAnchorScrollTop({ scrollTop: 50, anchorTop: 120, listTop: 100, savedOffset: 200 }), 0);
+  // scale 보정: 화면 배율이 2일 때 (anchorTop - listTop) / 2 = 150, savedOffset = 200 -> delta = -50
+  assert.equal(computeAnchorScrollTop({ scrollTop: 500, anchorTop: 400, listTop: 100, savedOffset: 200, scale: 2 }), 450);
+  // scale이 0.5일 때 (anchorTop - listTop) / 0.5 = 240, savedOffset = 200 -> delta = +40
+  assert.equal(computeAnchorScrollTop({ scrollTop: 500, anchorTop: 220, listTop: 100, savedOffset: 200, scale: 0.5 }), 540);
+  // 비정상 scale(0, 음수, NaN, Infinity)은 1로 폴백, 비정상 좌표는 기존 scrollTop 유지
+  assert.equal(computeAnchorScrollTop({ scrollTop: 300, anchorTop: 250, listTop: 100, savedOffset: 200, scale: 0 }), 250);
+  assert.equal(computeAnchorScrollTop({ scrollTop: 300, anchorTop: 250, listTop: 100, savedOffset: 200, scale: Number.POSITIVE_INFINITY }), 250);
+  assert.equal(computeAnchorScrollTop({ scrollTop: 300, anchorTop: Number.NaN, listTop: 100, savedOffset: 200 }), 300);
+});
+
+test('isRectVisibleInContainer: 뷰포트 가시성 및 margin 경계값 판정', () => {
+  const listRect = { top: 100, bottom: 500 };
+  // 컨테이너 내부 완전 포함
+  assert.equal(isRectVisibleInContainer({ top: 200, bottom: 300 }, listRect), true);
+  // 컨테이너보다 큰 블록이 뷰포트 전체를 덮는 경우
+  assert.equal(isRectVisibleInContainer({ top: 0, bottom: 800 }, listRect), true);
+  // 상단 경계 (margin = 8 -> bottom > 108 필요)
+  assert.equal(isRectVisibleInContainer({ top: 50, bottom: 108 }, listRect, 8), false);
+  assert.equal(isRectVisibleInContainer({ top: 50, bottom: 109 }, listRect, 8), true);
+  // 하단 경계 (margin = 8 -> top < 492 필요)
+  assert.equal(isRectVisibleInContainer({ top: 492, bottom: 560 }, listRect, 8), false);
+  assert.equal(isRectVisibleInContainer({ top: 491, bottom: 560 }, listRect, 8), true);
+  // 완전 밖(위·아래), 빈 rect, null 입력
+  assert.equal(isRectVisibleInContainer({ top: 0, bottom: 50 }, listRect), false);
+  assert.equal(isRectVisibleInContainer({ top: 550, bottom: 650 }, listRect), false);
+  assert.equal(isRectVisibleInContainer({ top: 200, bottom: 200 }, listRect), false);
+  assert.equal(isRectVisibleInContainer(null, listRect), false);
+  assert.equal(isRectVisibleInContainer({ top: 200, bottom: 300 }, null), false);
 });
 
 test('불변식: ko·en 사전 키, read.css 공용 스타일(모바일 포함), my-talks.css 움직임 줄이기', () => {
@@ -155,4 +196,15 @@ test('불변식: ko·en 사전 키, read.css 공용 스타일(모바일 포함),
   assert.match(convoJumpJsx, /closest\('\[data-role="md-wide-modal"\]'\)/);
   const markdownJsx = fs.readFileSync(path.join(ROOT, 'src/renderer/Markdown.jsx'), 'utf8');
   assert.match(markdownJsx, /data-role="md-wide-modal"[\s\S]*onDoubleClick=\{stop\}/);
+  // 넓게 보기 스크롤 앵커링 계약: Markdown blockKey·wrapRef 전달, ReadView data-wide-anchor 가드, read.css overflow-anchor: none
+  assert.match(markdownJsx, /data-wide-block=\{blockKey\}/);
+  assert.match(markdownJsx, /expandCtx\.toggle\(blockKey,\s*wrapRef\.current\)/);
+  assert.match(readCss, /\.rv-log\[data-wide-anchor\]\s*\{[^}]*overflow-anchor:\s*none;/);
+  const readViewJsx = fs.readFileSync(path.join(ROOT, 'src/renderer/ReadView.jsx'), 'utf8');
+  assert.match(readViewJsx, /!el\.hasAttribute\('data-wide-anchor'\)\)\s*bottom\(\)/);
+  assert.match(readViewJsx, /if\s*\(el\.hasAttribute\('data-wide-anchor'\)\)\s*return;/);
+  assert.match(readViewJsx, /addEventListener\('wide-anchor-end'/);
+  const myTalksJsx = fs.readFileSync(path.join(ROOT, 'src/renderer/MyTalks.jsx'), 'utf8');
+  assert.match(myTalksJsx, /setAttribute\('data-wide-anchor',\s*'1'\)/);
+  assert.match(myTalksJsx, /new CustomEvent\('wide-anchor-end'/);
 });

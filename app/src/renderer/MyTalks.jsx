@@ -35,7 +35,7 @@ import { isWeb, uploadFiles } from './web.js';
 import { useVoice, VoiceButton, VoiceInterim } from './Voice.jsx';
 import { ReadView } from './ReadView.jsx';
 import { MarkdownExpandContext } from './Markdown.jsx';
-import { widePaneGeometry, nextWidePane } from './lib/md-wide.js';
+import { widePaneGeometry, nextWidePane, computeAnchorScrollTop, isRectVisibleInContainer } from './lib/md-wide.js';
 import { TerminalView } from './TerminalView.jsx';
 import { InterruptedBanner } from './SessionExtras.jsx';
 import { NodeBoundary } from './ErrorBoundary.jsx';
@@ -145,13 +145,117 @@ function Talks() {
   const touch = useCallback((id) => { markSeen(id); enterSession(id); }, []);
   const settleOn = useCallback((id) => { clearTimeout(dwell.current); dwell.current = setTimeout(() => { if (live.current.focus === id && getState().talksOpen && document.hasFocus()) touch(id); }, DWELL_MS); }, [touch]);
   useEffect(() => () => clearTimeout(dwell.current), []);
-  const focusOn = useCallback((id) => { talk.focus = id; live.current.focus = id; setFocusId(id); setWide((cur) => nextWidePane(cur, { type: 'focus', id })); if (getState().focusId !== id) setFocus(id); }, []);
-  const toggleWide = useCallback((id, blockKey = null) => { setWide((cur) => nextWidePane(cur, { type: 'toggle', id, blockKey })); }, []);
-  const closeWide = useCallback(() => { setWide((cur) => nextWidePane(cur, { type: 'close' })); }, []);
+  // 넓게 보기(확장·복귀) 전환 구간 동안 클릭한 블록 또는 현재 보이던 블록의 뷰포트 상대 위치를 매 프레임 고정한다
+  const anchors = useRef(new Map());
+  const lockWideAnchor = useCallback((id, explicitEl = null, blockKey = null) => {
+    const prev = anchors.current.get(id);
+    if (prev) prev(false);
+    const paneEl = box.current && box.current.querySelector(`[data-talk="${CSS.escape(id)}"]`);
+    const listEl = paneEl && paneEl.querySelector('.rv-log');
+    if (!listEl || !listEl.clientHeight) return;
+    const scaleOf = () => (listEl.offsetWidth ? listEl.getBoundingClientRect().width / listEl.offsetWidth : 1) || 1;
+    const listRect = listEl.getBoundingClientRect();
+    let anchorEl = explicitEl && explicitEl.isConnected && listEl.contains(explicitEl) ? explicitEl : null;
+    if (!anchorEl && blockKey) {
+      const found = listEl.querySelector(`[data-wide-block="${CSS.escape(blockKey)}"]`);
+      if (found && isRectVisibleInContainer(found.getBoundingClientRect(), listRect, 8)) anchorEl = found;
+    }
+    if (!anchorEl) {
+      const bodyEl = listEl.querySelector('.rv-body');
+      if (bodyEl) {
+        for (const c of bodyEl.children) {
+          if (c.getBoundingClientRect().bottom > listRect.top + 8) { anchorEl = c; break; }
+        }
+      }
+    }
+    if (!anchorEl) return;
+    const savedOffset = (anchorEl.getBoundingClientRect().top - listRect.top) / scaleOf();
+    listEl.setAttribute('data-wide-anchor', '1');
+    let raf = 0, timer = 0, done = false, frames = 0;
+    const hasWidthTransition = () => {
+      if (typeof getComputedStyle !== 'function') return false;
+      const cs = getComputedStyle(paneEl);
+      const props = (cs.transitionProperty || '').split(',').map((p) => p.trim());
+      const durs = (cs.transitionDuration || '').split(',').map((d) => {
+        const v = parseFloat(d) || 0;
+        return d.trim().endsWith('ms') ? v : v * 1000;
+      });
+      for (let i = 0; i < props.length; i++) {
+        if ((props[i] === 'width' || props[i] === 'all') && (durs[i % durs.length] || 0) > 0) return true;
+      }
+      return false;
+    };
+    const finish = (notify = true, user = false) => {
+      if (done) return;
+      done = true;
+      cancelAnimationFrame(raf);
+      clearTimeout(timer);
+      paneEl.removeEventListener('transitionend', onEnd);
+      listEl.removeEventListener('wheel', onUser);
+      listEl.removeEventListener('touchstart', onUser);
+      listEl.removeEventListener('pointerdown', onPointerDown);
+      if (anchors.current.get(id) === finish) anchors.current.delete(id);
+      listEl.removeAttribute('data-wide-anchor');
+      if (notify && listEl.isConnected) listEl.dispatchEvent(new CustomEvent('wide-anchor-end', { detail: { user } }));
+    };
+    const adjust = () => {
+      if (!listEl.isConnected || !anchorEl.isConnected) { finish(); return; }
+      const nextTop = computeAnchorScrollTop({
+        scrollTop: listEl.scrollTop,
+        anchorTop: anchorEl.getBoundingClientRect().top,
+        listTop: listEl.getBoundingClientRect().top,
+        savedOffset,
+        scale: scaleOf(),
+      });
+      if (Math.abs(nextTop - listEl.scrollTop) >= 0.5) listEl.scrollTop = nextTop;
+    };
+    const onEnd = (e) => { if (e.target === paneEl && e.propertyName === 'width') { adjust(); finish(); } };
+    const onUser = () => finish(true, true);
+    const onPointerDown = (e) => {
+      if (e.target !== listEl) return;
+      const r = listEl.getBoundingClientRect(), s = scaleOf();
+      if ((e.clientX - r.left) / s >= listEl.clientWidth || (e.clientY - r.top) / s >= listEl.clientHeight) finish(true, true);
+    };
+    const step = () => {
+      if (done) return;
+      adjust();
+      if (done) return;
+      frames += 1;
+      if (!hasWidthTransition() && frames >= 2) { finish(); return; }
+      raf = requestAnimationFrame(step);
+    };
+    anchors.current.set(id, finish);
+    paneEl.addEventListener('transitionend', onEnd);
+    listEl.addEventListener('wheel', onUser, { passive: true });
+    listEl.addEventListener('touchstart', onUser, { passive: true });
+    listEl.addEventListener('pointerdown', onPointerDown, { passive: true });
+    timer = setTimeout(() => { adjust(); finish(); }, 320);
+    raf = requestAnimationFrame(step);
+  }, []);
+  useEffect(() => () => { for (const fn of [...anchors.current.values()]) fn(false); anchors.current.clear(); }, []);
+
+  const applyWide = useCallback((event, anchorEl = null) => {
+    const cur = live.current.wide;
+    const next = nextWidePane(cur, event);
+    if (cur === next) return;
+    if (cur && cur.id && (!next || next.id !== cur.id)) {
+      const collapseEl = event.type === 'toggle' && event.id === cur.id ? anchorEl : null;
+      lockWideAnchor(cur.id, collapseEl, cur.blockKey);
+    }
+    if (next && next.id && (!cur || cur.id !== next.id)) {
+      lockWideAnchor(next.id, anchorEl, next.blockKey);
+    }
+    live.current.wide = next;
+    setWide(next);
+  }, [lockWideAnchor]);
+
+  const focusOn = useCallback((id) => { talk.focus = id; live.current.focus = id; setFocusId(id); applyWide({ type: 'focus', id }); if (getState().focusId !== id) setFocus(id); }, [applyWide]);
+  const toggleWide = useCallback((id, blockKey = null, anchorEl = null) => { applyWide({ type: 'toggle', id, blockKey }, anchorEl); }, [applyWide]);
+  const closeWide = useCallback(() => { applyWide({ type: 'close' }); }, [applyWide]);
   // 올가미 드래그·슬라이드 시작 시 확장 칸 자동 복귀
-  useEffect(() => { if (sl.moving || sl.held) setWide((cur) => nextWidePane(cur, { type: 'move' })); }, [sl.moving, sl.held]);
+  useEffect(() => { if (sl.moving || sl.held) applyWide({ type: 'move' }); }, [sl.moving, sl.held, applyWide]);
   // 칸 목록·자리·per가 바뀌어 확장 칸이 화면 밖이거나 1칸 모드가 되면 자동 복귀
-  useEffect(() => { setWide((cur) => nextWidePane(cur, { type: 'sync', ids, at: sl.at, per })); }, [idKey, sl.at, per]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { applyWide({ type: 'sync', ids, at: sl.at, per }); }, [idKey, sl.at, per, applyWide]); // eslint-disable-line react-hooks/exhaustive-deps
   const [want, setWant] = useState(null); // 입력칸에 초점을 줄 칸 { id, k }. 눌러서 온 칸의 테두리도 잠깐 굵게 한다
   useEffect(() => {
     if (!want) return undefined;
@@ -486,7 +590,7 @@ function TalkMenu({ s, st, host = null, acts, onClose }) {
 const Pane = memo(function Pane({ x, y, s, st, card, more, wk, live, shown, away, on, flash, host, guest, gone, wide, wideBlock, wideCan, wideW, wideDx, acts }) {
   const t = useT();
   const id = s.sessionId, [menu, setMenu] = useState(false), term = usePaneTerm(id);
-  const expandCtx = useMemo(() => (wideCan ? { expanded: wide, activeKey: wideBlock, toggle: (bk) => acts.toggleWide(id, bk) } : null), [wideCan, wide, wideBlock, acts, id]);
+  const expandCtx = useMemo(() => (wideCan ? { expanded: wide, activeKey: wideBlock, toggle: (bk, el) => acts.toggleWide(id, bk, el) } : null), [wideCan, wide, wideBlock, acts, id]);
   return (
     <section className={`mt-tk-pane ${st.k}${on ? ' on' : ''}${host ? ' guest' : ''}${wide ? ' wide' : ''}`} data-host={host ? host.name : undefined} data-wide={wide ? '1' : undefined} style={{ gridColumn: x + 1, gridRow: y + 1, ...(wide ? { '--wide-w': `${wideW}px`, '--wide-dx': `${wideDx}px` } : {}) }} data-first={x ? undefined : '1'} inert={away} data-talk={id} data-name={s.name} data-state={st.k} data-live={live ? '1' : undefined} aria-label={host ? t('talks.guest.of', { a: host.name, b: s.name }) : `${s.name} ${wsName(s.workspaceKey)}`}
       onPointerDown={(e) => { if (e.target.closest('.mt-tk-ph button, .mt-menu')) return; acts.focusOn(id); acts.touch(id); }} onWheel={(e) => { if (!e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) acts.touch(id); }} onFocusCapture={() => acts.focusOn(id)} onKeyDownCapture={(e) => { if (!MODS.has(e.key)) lastKey = { id, at: Date.now() }; }}>

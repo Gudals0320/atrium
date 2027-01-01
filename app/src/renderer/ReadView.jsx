@@ -289,22 +289,37 @@ function ReadLog({ s, read, items, detail = false, tail = null, tailKey = '', ro
     const top = el.getBoundingClientRect().top, k = scaleOf(el);
     for (let i = 0; i < list.length; i++) { const r = kidOf(i); if (!r) return; const q = r.getBoundingClientRect(); if (q.bottom > top + 1) { place.set({ key: itemKey(list[i]), top: (q.top - top) / k }); return; } }
   };
+  const syncFollow = () => {
+    const el = box.current; if (!el) return;
+    follow.current = atEnd(el.scrollHeight - el.scrollTop - el.clientHeight, gap.current ? gap.current.offsetHeight : 0);
+    if (follow.current && draw > DRAW && all.length <= DRAW) setDraw(DRAW);
+    keep();
+  };
+  const syncFollowRef = useRef(syncFollow);
+  syncFollowRef.current = syncFollow;
   useLayoutEffect(() => {
     const el = box.current; if (!el) return;
     fit();
     if (back.current && goBack()) return;
     const a = anchor.current;
-    if (a) { if (a.el && a.el.isConnected) el.scrollTop += a.el.getBoundingClientRect().top / scaleOf(el) - a.top; if (a.last) anchor.current = null; } else if (follow.current) bottom();
+    if (a) { if (a.el && a.el.isConnected) el.scrollTop += a.el.getBoundingClientRect().top / scaleOf(el) - a.top; if (a.last) anchor.current = null; } else if (follow.current && !el.hasAttribute('data-wide-anchor')) bottom();
   }, [all, draw, tailKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { // 칸 크기가 바뀌어도(카드 크기, 휴대폰 키보드) 끝을 보고 있었으면 끝에 머문다
     const el = box.current; if (!el || typeof ResizeObserver === 'undefined') return undefined;
     // 카드 크기가 그대로면(도구 줄을 펼쳐 스크롤 막대가 생겼을 때) 끝으로 옮기지 않는다: 누른 줄이 달아난다
-    const ro = new ResizeObserver(() => { fit(); const now = `${el.offsetWidth}x${el.offsetHeight}`; if (now !== size.current && follow.current) bottom(); size.current = now; }); ro.observe(el);
+    const ro = new ResizeObserver(() => { fit(); const now = `${el.offsetWidth}x${el.offsetHeight}`; if (now !== size.current && follow.current && !el.hasAttribute('data-wide-anchor')) bottom(); size.current = now; }); ro.observe(el);
     const grow = new ResizeObserver(fit); if (body.current) grow.observe(body.current); // 도구 줄을 펼치고 접을 때(스크롤 자리는 그대로)
-    return () => { ro.disconnect(); grow.disconnect(); };
+    const onAnchorEnd = (e) => {
+      fit();
+      size.current = `${el.offsetWidth}x${el.offsetHeight}`;
+      if (e && e.detail && e.detail.user) { follow.current = false; return; }
+      syncFollowRef.current();
+    };
+    el.addEventListener('wide-anchor-end', onAnchorEnd);
+    return () => { ro.disconnect(); grow.disconnect(); el.removeEventListener('wide-anchor-end', onAnchorEnd); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // 크기가 막 바뀌었으면(위의 ResizeObserver가 아직 안 봤다) 끝과의 거리가 달라졌을 뿐 사람이 올린 것이 아니다
-  const onScroll = () => { const el = box.current; if (!el) return; hold(); if (size.current && size.current !== `${el.offsetWidth}x${el.offsetHeight}`) return; follow.current = atEnd(el.scrollHeight - el.scrollTop - el.clientHeight, gap.current ? gap.current.offsetHeight : 0); if (follow.current && draw > DRAW && all.length <= DRAW) setDraw(DRAW); keep(); };
+  const onScroll = () => { const el = box.current; if (!el) return; hold(); if (el.hasAttribute('data-wide-anchor')) return; if (size.current && size.current !== `${el.offsetWidth}x${el.offsetHeight}`) return; syncFollow(); };
   // 붙잡은 항목이 지금 있는 자리(받는 동안 사람이 스크롤하면 그 자리로 바뀐다)
   function hold() { const a = anchor.current, el = box.current; if (a && a.el && a.el.isConnected && el) a.top = a.el.getBoundingClientRect().top / scaleOf(el); }
   useEffect(() => { if (!down) return; back.current = false; follow.current = true; setUp(false); if (place) place.set(null); bottom(); }, [down]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -6,6 +6,7 @@
 .rv svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; width: 1em; height: 1em; flex: none; }
 /* 넓은 카드에서는 글 줄이 너무 길어지지 않게 가운데 칸으로 모은다 */
 .rv-log { flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; padding: 16px max(var(--pad), calc((100% - var(--col)) / 2)) 10px; display: flex; flex-direction: column; }
+.rv-log[data-wide-anchor] { overflow-anchor: none; }
 .rv-body { flex: none; min-width: 0; display: flex; flex-direction: column; gap: 12px; } .rv-body.bare { flex: 1 0 auto; }
 .rv-body > * { flex-shrink: 0; min-width: 0; }
 /* 대화 끝 아래의 빈 자리(PC 카드): 대화 칸 높이의 25%, 24~200px. 크기는 여기 한 곳에서만 고친다.

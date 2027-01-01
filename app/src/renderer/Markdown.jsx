@@ -24,7 +24,7 @@ function Link({ n, children }) {
 export const TextPiece = createContext(null);
 // http 주소가 아닌 링크를 그리는 것({ href, children }). 에이전트는 만든 파일을 [이름](경로)로 적는다. 없으면 보통 링크(누르면 열 수 없다고 알린다)
 export const HrefPiece = createContext(null);
-// 넓은 코드 블록·표 확장 컨텍스트({ expanded, activeKey, toggle(blockKey) }).
+// 넓은 코드 블록·표 확장 컨텍스트({ expanded, activeKey, toggle(blockKey, anchorEl) }).
 // PC 내 대화(MyTalks.jsx)가 제공하면 칸 자체를 일시 확장하고, 없으면(휴대폰·캔버스 카드 등) 전체 화면 확장 모달로 연다.
 export const MarkdownExpandContext = createContext(null);
 
@@ -104,6 +104,7 @@ function CodeBlock({ lang, text, blockKey }) {
   const P = useContext(TextPiece);
   const expandCtx = useContext(MarkdownExpandContext);
   const t = useT();
+  const wrapRef = useRef(null);
   const preRef = useRef(null);
   const over = useOverflow(preRef, text);
   const [copied, setCopied] = useState(false);
@@ -124,12 +125,12 @@ function CodeBlock({ lang, text, blockKey }) {
   const copyLabel = copied ? t('markdown.copied') : t('markdown.copy');
   const onExpand = (e) => {
     e.preventDefault(); e.stopPropagation();
-    if (expandCtx) expandCtx.toggle(blockKey);
+    if (expandCtx) expandCtx.toggle(blockKey, wrapRef.current);
     else setModal(true);
   };
   const codeBody = P ? <P text={text} /> : text;
   return (
-    <div className="mt-md-code-wrap" data-wide={over ? '1' : undefined}>
+    <div ref={wrapRef} className="mt-md-code-wrap" data-wide={over ? '1' : undefined} data-wide-block={blockKey}>
       <div className="mt-md-code-head">
         <span className="mt-md-lang">{lang || ''}</span>
         <div className="mt-md-acts">
@@ -165,6 +166,7 @@ function TableEl({ b }) {
 function TableBlock({ b, blockKey }) {
   const expandCtx = useContext(MarkdownExpandContext);
   const t = useT();
+  const wrapRef = useRef(null);
   const scrollRef = useRef(null);
   const over = useOverflow(scrollRef, b);
   const [modal, setModal] = useState(false);
@@ -173,11 +175,11 @@ function TableBlock({ b, blockKey }) {
   const expandLabel = isExpanded ? t('markdown.collapse') : t('markdown.expand');
   const onExpand = (e) => {
     e.preventDefault(); e.stopPropagation();
-    if (expandCtx) expandCtx.toggle(blockKey);
+    if (expandCtx) expandCtx.toggle(blockKey, wrapRef.current);
     else setModal(true);
   };
   return (
-    <div className="mt-md-table-wrap" data-wide={over ? '1' : undefined}>
+    <div ref={wrapRef} className="mt-md-table-wrap" data-wide={over ? '1' : undefined} data-wide-block={blockKey}>
       {showExpand ? (
         <div className="mt-md-table-head">
           <button type="button" className={`mt-md-act nodrag${isExpanded ? ' on' : ''}`} data-action="md-expand" onClick={onExpand} title={expandLabel} aria-label={expandLabel}>{expandLabel}</button>

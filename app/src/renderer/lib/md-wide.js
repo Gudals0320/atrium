@@ -63,3 +63,25 @@ export function nextWidePane(cur, event) {
   }
   return cur;
 }
+
+// 폭 변화(확장·복귀)로 위쪽 콘텐츠 높이가 변할 때 앵커 요소의 뷰포트 상대 y 좌표를 유지하는 새 scrollTop(>= 0)을 셈한다.
+export function computeAnchorScrollTop({ scrollTop, anchorTop, listTop, savedOffset, scale = 1 }) {
+  const base = Math.max(0, Number(scrollTop) || 0);
+  const rawS = Number(scale);
+  const s = Number.isFinite(rawS) && rawS > 0 ? rawS : 1;
+  const aTop = Number(anchorTop), lTop = Number(listTop), saved = Number(savedOffset);
+  if (!Number.isFinite(aTop) || !Number.isFinite(lTop) || !Number.isFinite(saved)) return base;
+  const curOffset = (aTop - lTop) / s;
+  return Math.max(0, base + (curOffset - saved));
+}
+
+// 요소(elRect)가 스크롤 컨테이너(listRect) 뷰포트 안에 margin 여유를 두고 일부라도 보이는지 판정한다.
+export function isRectVisibleInContainer(elRect, listRect, margin = 8) {
+  if (!elRect || !listRect) return false;
+  const et = Number(elRect.top), eb = Number(elRect.bottom);
+  const lt = Number(listRect.top), lb = Number(listRect.bottom);
+  if (!Number.isFinite(et) || !Number.isFinite(eb) || !Number.isFinite(lt) || !Number.isFinite(lb)) return false;
+  if (eb <= et || lb <= lt) return false;
+  const m = Math.max(0, Number(margin) || 0);
+  return eb > lt + m && et < lb - m;
+}
