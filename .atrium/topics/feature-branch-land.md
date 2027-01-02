@@ -12,7 +12,7 @@
   - 옛 병합 봇 기록: 판이 뜰 때 열린 옛 merge·merge_fix 일은 조용히 닫고(cancelled, 시도 stop retired, `meta.retired`, `merge_retired` 이벤트·로그 한 줄) 병합 봇 meta(`mergers`·`mergerAnswers`·`mergerAsks`·`mergerProblem`)를 지운다(`land.mjs` retireOldMerges). 닫힌 일 줄과 merger 세션 줄은 남고, 일 목록·레인 보기는 옛 상태(병합 중·고치는 중·붙잡힘)를 그대로 읽는다. 옛 merger* 설정은 보이지 않고 쓰려 하면 알 수 없는 설정으로 거절한다.
   - 걷은 동사·깃발(`atrium merge go`, `atrium guide merger`, `done --to worker`)은 판이 `merger_removed`("병합 봇은 걷었다: … 착지는 atrium land")로 거절하고, CLI는 이것들과 `--no-review`를 판에 닿기 전에 종료 코드 2로 끝낸다(계약 19).
 - 일 머리 꼬리는 브랜치 하위에게 서브에이전트로 나누되(조사, 겹치지 않는 수정) 빌드·시험·커밋·병합·착지는 그 세션만 하라고 적는다(BRIEF "가지 펼치기", 자체 오케스트레이션 하네스에는 이 문장이 없다). diff 검토 최대 2번, 통과한 확인 되풀이 없음, 못 돌린 확인은 착지 전에 알리기는 모두에게 간다(원격은 마지막 것만. `land.mjs` childTail).
-- 무거운 작업 차례(`heavy.mjs`, CLI `heavy-run.mjs`): `atrium heavy --list`는 표만 보이고 줄 서지 않으며, 판이 답하지 않으면 아무것도 돌리지 않는다(명령은 판이 답하지 않아도 차례 없이 돈다) [`backend/test/heavy.test.mjs`].
+- 무거운 작업 차례(`heavy.mjs`, CLI `heavy-run.mjs`): 동시 슬롯 `heavySlots` 기본값은 `2`(`HEAVY_DEFAULT_SLOTS`, 1~8)다. `atrium heavy --list`는 표만 보이고 줄 서지 않으며, 판이 답하지 않으면 아무것도 돌리지 않는다(명령은 판이 답하지 않아도 차례 없이 돈다). 대기 상한(`--max-wait <초>`, `ATRIUM_HEAVY_MAX_WAIT_S`, 기본 `180초`, `0`은 무제한)에 도달하면 보드에 `leave(why: 'timeout')`로 빠진 뒤 `BelowNormal` 우선순위로 즉시 실행해 LLM KV 캐시 만료를 막고, 워커 안내문은 수십 분짜리 장기 실행(백테스트·학습 등)을 `atrium heavy`에 넣지 말고 스레드 수만 낮춰 따로 돌리도록 안내한다 [`backend/test/heavy.test.mjs`].
 
 ## 불변식과 함정
 
