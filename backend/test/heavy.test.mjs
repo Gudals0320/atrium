@@ -8,8 +8,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
-import { HeavyTurns } from '../src/heavy.mjs';
-import { runHeavy, heavyCli, splitHeavyArgv, commandLine, queueLine } from '../src/heavy-run.mjs';
+import { HeavyTurns, HEAVY_DEFAULT_SLOTS } from '../src/heavy.mjs';
+import { runHeavy, heavyCli, splitHeavyArgv, resolveMaxWaitMs, HEAVY_MAX_WAIT_MS, commandLine, queueLine } from '../src/heavy-run.mjs';
 import { sameLock, depsPlan, linkDeps } from '../src/wt-deps.mjs';
 import { dropLinks } from '../src/wt-leftovers.mjs';
 import { testArgs, concurrencyOf, lowersPriority, pickBase, gitAbove, removeRunRoot, makeRunRoot } from '../../scripts/test-tmp.mjs';
@@ -224,8 +224,9 @@ test('시험 임시 뿌리 자리: ATRIUM_TEST_TMP가 있으면 그 아래(없�
   fs.rmSync(out, { recursive: true, force: true });
 });
 
-test('판 설정: heavySlots 기본 1(1~8), testTmpDir이 있으면 판이 띄우는 세션 env에 ATRIUM_TEST_TMP', () => {
-  assert.equal(SETTINGS.heavySlots.default, 1);
+test('판 설정: heavySlots 기본 2(1~8), testTmpDir이 있으면 판이 띄우는 세션 env에 ATRIUM_TEST_TMP', () => {
+  assert.equal(SETTINGS.heavySlots.default, 2);
+  assert.equal(HEAVY_DEFAULT_SLOTS, 2);
   assert.throws(() => normalizePatch({ heavySlots: 0 }));
   assert.deepEqual(normalizePatch({ testTmpDir: 'E:/worktrees/_test-tmp' }), { testTmpDir: 'E:/worktrees/_test-tmp' });
   assert.throws(() => normalizePatch({ testTmpDir: 'relative/x' }));
@@ -292,4 +293,98 @@ test('판이 잇는 자리: 워커 워크트리 세션(--worktree 하위·빠른
   assert.equal(sent.length, 0, '쉬는 세션에는 알림으로 새 턴을 만들지 않는다');
   dropLinks(wt);
   fs.rmSync(d, { recursive: true, force: true });
+});
+
+test('heavy 기본 슬롯 2 + leave why=timeout 기록(허용 외 값은 done)', () => {
+  const events = [];
+  const h = new HeavyTurns({ store: { addEvent: (sid, kind, data) => events.push({ sid, kind, data }) }, log: () => {} }, { sweepMs: 0 });
+  assert.equal(h.slots(), 2);
+  const a = h.join({ name: 'a', cmd: 't1' });
+  const b = h.join({ name: 'b', cmd: 't2' });
+  const c = h.join({ name: 'c', cmd: 't3' });
+  assert.deepEqual([a.granted, b.granted, c.granted], [true, true, false]);
+  h.op(null, { action: 'leave', id: c.id, why: 'timeout' });
+  assert.equal(h.find(c.id), null);
+  h.op(null, { action: 'leave', id: b.id, code: 0, why: 'bogus' });
+  const leaves = events.filter((e) => e.kind === 'heavy_leave');
+  assert.equal(leaves[0].data.why, 'timeout');
+  assert.equal(leaves[0].data.ran, false);
+  assert.equal(leaves[1].data.why, 'done');
+  assert.equal(leaves[1].data.code, 0);
+});
+
+test('heavy --max-wait 인자 파싱과 우선순위(플래그 > ATRIUM_HEAVY_MAX_WAIT_S > 기본 180초)', async () => {
+  assert.equal(HEAVY_MAX_WAIT_MS, 180_000);
+  assert.deepEqual(splitHeavyArgv(['--max-wait', '60', '--', 'npm', 'test']), { flags: { maxWaitMs: 60_000 }, cmd: ['npm', 'test'] });
+  assert.deepEqual(splitHeavyArgv(['--max-wait', '0', 'npm', 'test']), { flags: { maxWaitMs: 0 }, cmd: ['npm', 'test'] });
+  assert.deepEqual(splitHeavyArgv(['--name', 'w', '--max-wait', '12.5', '--', 'echo', 'hi']), { flags: { name: 'w', maxWaitMs: 12_500 }, cmd: ['echo', 'hi'] });
+  assert.deepEqual(splitHeavyArgv(['--max-wait', '0.0001', '--', 'echo', 'hi']), { flags: { maxWaitMs: 1 }, cmd: ['echo', 'hi'] });
+  assert.deepEqual(splitHeavyArgv(['npm', 'test', '--max-wait', '10']), { flags: {}, cmd: ['npm', 'test', '--max-wait', '10'] });
+  for (const bad of [['--max-wait', 'abc', '--', 'npm', 'test'], ['--max-wait', '-1', '--', 'npm', 'test'], ['--max-wait', '', '--', 'npm', 'test'], ['--max-wait']]) {
+    assert.deepEqual(splitHeavyArgv(bad), { flags: {}, cmd: [] }, bad.join(' '));
+  }
+  const err = [];
+  const badCode = await heavyCli({ call: async () => { throw new Error('should not call'); }, argv: ['--max-wait', 'abc', '--', 'echo', 'hi'], lang: 'en', write: (s) => err.push(s), onSignal: () => {} });
+  assert.equal(badCode, 2);
+  assert.match(err.join('\n'), /^usage: atrium heavy /);
+  assert.equal(resolveMaxWaitMs(null, {}), 180_000);
+  assert.equal(resolveMaxWaitMs(null, { ATRIUM_HEAVY_MAX_WAIT_S: '45' }), 45_000);
+  assert.equal(resolveMaxWaitMs(null, { ATRIUM_HEAVY_MAX_WAIT_S: '0' }), 0);
+  assert.equal(resolveMaxWaitMs(null, { ATRIUM_HEAVY_MAX_WAIT_S: '0.0001' }), 1);
+  assert.equal(resolveMaxWaitMs(10_000, { ATRIUM_HEAVY_MAX_WAIT_S: '45' }), 10_000);
+  assert.equal(resolveMaxWaitMs(0, { ATRIUM_HEAVY_MAX_WAIT_S: '45' }), 0);
+  assert.equal(resolveMaxWaitMs(null, { ATRIUM_HEAVY_MAX_WAIT_S: '-5' }), 180_000);
+});
+
+test('heavy CLI 대기 상한 초과: leave(why=timeout) + waitTimeout 경고 + 명령 실행 + 실행 중 beat/leave 없음', async () => {
+  const { h, events } = fake({ slots: 1 });
+  const first = h.join({ name: 'other', cmd: 'long-job' });
+  const calls = [];
+  const call = async (body) => { calls.push(body); return h.op(null, body); };
+  const lines = [];
+  const code = await runHeavy({
+    call,
+    cmd: [process.execPath, '-e', 'setTimeout(() => process.exit(5), 80)'],
+    name: 'me',
+    lang: 'en',
+    beatMs: 20,
+    maxWaitMs: 50,
+    write: (s) => lines.push(s),
+    onSignal: () => {},
+  });
+  assert.equal(code, 5);
+  assert.ok(lines.some((l) => l.includes('(max wait): running now without waiting further')), lines.join('\n'));
+  assert.ok(!lines.some((l) => l.includes('your turn')), '타임아웃 우회 시 granted 줄을 찍지 않는다');
+  const leaveIdx = calls.findIndex((c) => c.action === 'leave' && c.why === 'timeout');
+  assert.ok(leaveIdx >= 0, 'leave(why=timeout) 호출');
+  assert.equal(calls.slice(leaveIdx + 1).length, 0, '타임아웃 뒤 실행 중 beat·leave를 보내지 않는다');
+  assert.ok(events.some((e) => e.kind === 'heavy_leave' && e.data.name === 'me' && e.data.why === 'timeout'));
+  assert.equal(h.list.length, 1);
+  assert.equal(h.list[0].id, first.id);
+});
+
+test('heavy CLI maxWaitMs=0: 타임아웃 없이 차례가 올 때까지 대기한다', async () => {
+  const { h } = fake({ slots: 1 });
+  const first = h.join({ name: 'other', cmd: 'job' });
+  const lines = [];
+  const p = runHeavy({
+    call: async (body) => h.op(null, body),
+    cmd: [process.execPath, '-e', 'process.exit(0)'],
+    name: 'me',
+    lang: 'ko',
+    beatMs: 15,
+    maxWaitMs: 0,
+    write: (s) => lines.push(s),
+    onSignal: () => {},
+  });
+  await new Promise((r) => setTimeout(r, 80));
+  assert.ok(!lines.some((l) => l.includes('대기 상한')), lines.join('\n'));
+  h.leave(first.id, { code: 0 });
+  assert.equal(await p, 0);
+  assert.ok(lines.some((l) => l.startsWith('[atrium heavy] 차례가 왔다')), lines.join('\n'));
+});
+
+test('워커 안내문: 장기 작업(백테스트·학습 등)은 atrium heavy에 넣지 말라는 안내가 en·ko 모두에 있다', () => {
+  assert.match(LAND.ko['child.landTail']({ target: 'dev' }), /장기 실행.*`atrium heavy`에 넣지 말고 스레드 수만 낮춰 따로 돌린다/);
+  assert.match(LAND.en['child.landTail']({ target: 'dev' }), /Do not put long runs.*`atrium heavy`; run them separately with fewer threads/);
 });

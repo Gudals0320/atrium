@@ -9,12 +9,14 @@ import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/heavy.mjs';
 const t = makeT(TEXTS, 'heavy');
 
+export const HEAVY_MAX_WAIT_MS = 180_000; // 기본 대기 상한(3분, LLM KV 캐시 만료 전 우회)
+
 // 인자 → 셸 한 줄. 하나면 그대로(셸 글), 여럿이면 빈칸·따옴표가 든 낱말만 큰따옴표로 감싼다
 export function commandLine(args = []) {
   if (args.length === 1) return String(args[0]);
   return args.map((a) => { const s = String(a); return /[\s"&|<>^]/.test(s) ? '"' + s.replace(/"/g, '\\"') + '"' : s; }).join(' ');
 }
-// argv를 -- 앞뒤로 나눈다: { flags: { name, list, help }, cmd: [...] }. -- 가 없으면 이름 깃발 뒤 낱말 모두가 명령
+// argv를 -- 앞뒤로 나눈다: { flags: { name, maxWaitMs, list, help }, cmd: [...] }. -- 가 없으면 이름 깃발 뒤 낱말 모두가 명령
 //   명령 앞의 모르는 --깃발(-- 없이)은 잘못 친 깃발이다: 명령으로 줄 세우지 않게 cmd를 비운다(사용법, 2)
 export function splitHeavyArgv(argv = []) {
   const i = argv.indexOf('--');
@@ -24,6 +26,13 @@ export function splitHeavyArgv(argv = []) {
   for (let k = 0; k < head.length; k++) {
     const a = head[k];
     if (a === '--name') { flags.name = head[k + 1]; k++; }
+    else if (!rest.length && a === '--max-wait') {
+      const raw = head[k + 1]; k++;
+      const s = raw == null ? '' : String(raw).trim();
+      const n = s === '' ? NaN : Number(s);
+      if (!Number.isFinite(n) || n < 0) return { flags: {}, cmd: [] };
+      flags.maxWaitMs = n === 0 ? 0 : Math.max(1, Math.round(n * 1000));
+    }
     else if (!rest.length && (a === '--list' || a === '--status')) flags.list = true;
     else if (!rest.length && i < 0 && a === '--help') flags.help = true;
     else if (!rest.length && i < 0 && String(a).startsWith('--')) return { flags: {}, cmd: [] };
@@ -32,6 +41,19 @@ export function splitHeavyArgv(argv = []) {
   if (i < 0) cmd = rest; else if (rest.length) cmd = [...rest, ...cmd];
   if ((flags.list || flags.help) && cmd.length) return { flags: {}, cmd: [] }; // 표 보기와 명령을 함께: 어느 쪽인지 모르니 돌리지 않는다
   return { flags, cmd };
+}
+// 대기 상한(ms) 결정: 인자 > 환경 변수 ATRIUM_HEAVY_MAX_WAIT_S(초) > 기본 HEAVY_MAX_WAIT_MS. 0이면 무제한 대기
+export function resolveMaxWaitMs(maxWaitMs = null, env = process.env) {
+  if (maxWaitMs != null) {
+    const n = Number(maxWaitMs);
+    if (Number.isFinite(n) && n >= 0) return Math.round(n);
+  }
+  const raw = env && env.ATRIUM_HEAVY_MAX_WAIT_S;
+  if (raw != null && String(raw).trim() !== '') {
+    const n = Number(String(raw).trim());
+    if (Number.isFinite(n) && n >= 0) return n === 0 ? 0 : Math.max(1, Math.round(n * 1000));
+  }
+  return HEAVY_MAX_WAIT_MS;
 }
 export const lowersHeavyPriority = (env = process.env, platform = process.platform) => platform === 'win32' && String(env.ATRIUM_HEAVY_PRIORITY || '').trim().toLowerCase() !== 'normal';
 // 줄 서는 동안 보일 한 줄(순수)
@@ -48,7 +70,7 @@ export async function heavyCli({ argv, name = null, ...o }) {
   const { flags, cmd } = splitHeavyArgv(argv);
   if (flags.help) { await (o.out || toStdout)(t(o.lang || 'en', 'usage')); return 0; }
   if (flags.list) return listHeavy(o);
-  return runHeavy({ ...o, cmd, name: flags.name || name });
+  return runHeavy({ ...o, cmd, name: flags.name || name, ...(flags.maxWaitMs !== undefined ? { maxWaitMs: flags.maxWaitMs } : {}) });
 }
 export async function listHeavy({ call, lang = 'en', out = toStdout, write = (s) => process.stderr.write(s + '\n') }) {
   let r;
@@ -64,27 +86,38 @@ export async function listHeavy({ call, lang = 'en', out = toStdout, write = (s)
 }
 
 // call(body) → 판 결과(던지면 판이 답하지 않음). 돌려주는 값: 명령의 종료 코드
-export async function runHeavy({ call, cmd, name = null, lang = 'en', beatMs = 5000, cwd = process.cwd(), env = process.env, write = (s) => process.stderr.write(s + '\n'), spawnFn = spawn, onSignal = (fn) => { process.on('SIGINT', fn); process.on('SIGTERM', fn); } }) {
+export async function runHeavy({ call, cmd, name = null, lang = 'en', beatMs = 5000, maxWaitMs = null, now = () => Date.now(), cwd = process.cwd(), env = process.env, write = (s) => process.stderr.write(s + '\n'), spawnFn = spawn, onSignal = (fn) => { process.on('SIGINT', fn); process.on('SIGTERM', fn); } }) {
   if (!cmd || !cmd.length) { write(t(lang, 'usage')); return 2; }
   const line = commandLine(cmd);
   const body = { cmd: line, cwd, pid: process.pid, ...(name ? { name: String(name) } : {}) };
+  const limitMs = resolveMaxWaitMs(maxWaitMs, env);
   let v = null, board = true;
   try { v = await call({ action: 'join', ...body }); }
   catch (e) { board = false; write(t(lang, 'noBoard', { why: e.message || e.code || 'error' })); }
   let last = '';
+  const waitStart = now();
+  let timedOut = false;
   while (board && v && !v.granted) {
+    const waited = now() - waitStart;
+    if (limitMs > 0 && waited >= limitMs) {
+      timedOut = true;
+      if (v.id) { try { await call({ action: 'leave', id: v.id, why: 'timeout' }); } catch {} }
+      write(t(lang, 'waitTimeout', { ms: waited, cmd: line }));
+      break;
+    }
     const q = queueLine(v, lang);
     if (q !== last) { write(q); last = q; }
-    await sleep(beatMs);
+    const waitSlice = limitMs > 0 ? Math.min(beatMs, Math.max(0, limitMs - (now() - waitStart))) : beatMs;
+    await sleep(waitSlice);
     try {
       const r = await call({ action: 'beat', id: v.id });
       if (r && r.gone) { write(t(lang, 'rejoined')); v = await call({ action: 'join', ...body }); } else v = r;
     } catch { /* 판이 잠깐 답하지 않는다: 숨만 다시 */ }
   }
-  if (board && v && last) write(t(lang, 'granted', { ms: v.waitedMs, cmd: line }));
+  if (board && v && !timedOut && last) write(t(lang, 'granted', { ms: v.waitedMs, cmd: line }));
   if (lowersHeavyPriority(env)) { try { os.setPriority(process.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch {} }
   const child = spawnFn(line, { cwd, env, stdio: 'inherit', shell: true, windowsHide: false });
-  let id = v && v.id;
+  let id = timedOut ? null : (v && v.id);
   const timer = board && id ? setInterval(async () => {
     try { const r = await call({ action: 'beat', id }); if (r && r.gone) { const j = await call({ action: 'join', ...body, running: true }); id = j.id; } } catch {}
   }, beatMs) : null;

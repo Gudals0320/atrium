@@ -3,9 +3,10 @@ const dur = (ms, ko) => { const s = Math.max(0, Math.round((ms || 0) / 1000)); i
 const nth = (n) => (n % 10 === 1 && n % 100 !== 11 ? n + 'st' : n % 10 === 2 && n % 100 !== 12 ? n + 'nd' : n % 10 === 3 && n % 100 !== 13 ? n + 'rd' : n + 'th');
 export const TEXTS = {
   en: {
-    usage: 'usage: atrium heavy [--name <label>] -- <command...>   (runs a full test suite, a build, a window test or a run with real agents when the board gives this PC-wide turn)\n       atrium heavy --list   (what is running and waiting now; does not join the line)',
+    usage: 'usage: atrium heavy [--name <label>] [--max-wait <sec>] -- <command...>   (runs a full test suite, a build, a window test or a run with real agents when the board gives this PC-wide turn)\n       atrium heavy --list   (what is running and waiting now; does not join the line)',
     queued: ({ position, ahead, more }) => `[atrium heavy] in line ${nth(position)}${ahead ? `, ahead: @${ahead.name} (${ahead.cmd}, ${ahead.running ? 'running' : 'waiting'} ${dur(ahead.ms, false)})` : ''}${more ? ` +${more} more` : ''}`,
     granted: ({ ms, cmd }) => `[atrium heavy] your turn (waited ${dur(ms, false)}): ${cmd}`,
+    waitTimeout: ({ ms, cmd }) => `[atrium heavy] waited ${dur(ms, false)} (max wait): running now without waiting further: ${cmd}`,
     noBoard: ({ why }) => `[atrium heavy] the board did not answer (${why}): running now without a turn`,
     rejoined: '[atrium heavy] the board lost this turn (restarted?): joined again',
     listHead: ({ slots, running, waiting }) => `[atrium heavy] ${running} running (${slots} at a time), ${waiting} waiting`,
@@ -17,9 +18,10 @@ export const TEXTS = {
     depsDiffer: ({ dirs }) => `The lock file in ${dirs} differs from the main checkout, so the board did not link node_modules there: run npm ci in that folder before its tests.`,
   },
   ko: {
-    usage: '사용: atrium heavy [--name <이름>] -- <명령…>   (전체 시험·빌드·창 시험·실제 에이전트 확인을 판이 주는 이 PC 전체의 차례에 돌린다)\n      atrium heavy --list   (지금 도는 것과 기다리는 것. 줄 서지 않는다)',
+    usage: '사용: atrium heavy [--name <이름>] [--max-wait <초>] -- <명령…>   (전체 시험·빌드·창 시험·실제 에이전트 확인을 판이 주는 이 PC 전체의 차례에 돌린다)\n      atrium heavy --list   (지금 도는 것과 기다리는 것. 줄 서지 않는다)',
     queued: ({ position, ahead, more }) => `[atrium heavy] 차례 ${position}번째${ahead ? `, 앞: @${ahead.name}(${ahead.cmd}, ${ahead.running ? '' : '기다림 '}${dur(ahead.ms, true)}째)` : ''}${more ? ` 외 ${more}` : ''}`,
     granted: ({ ms, cmd }) => `[atrium heavy] 차례가 왔다(${dur(ms, true)} 기다림): ${cmd}`,
+    waitTimeout: ({ ms, cmd }) => `[atrium heavy] ${dur(ms, true)} 기다림(대기 상한): 더 기다리지 않고 바로 돌린다: ${cmd}`,
     noBoard: ({ why }) => `[atrium heavy] 판이 답하지 않는다(${why}): 차례 없이 바로 돌린다`,
     rejoined: '[atrium heavy] 판이 이 차례를 잃었다(다시 떴나?): 다시 줄 섰다',
     listHead: ({ slots, running, waiting }) => `[atrium heavy] 도는 것 ${running}(한 번에 ${slots}), 기다리는 것 ${waiting}`,
