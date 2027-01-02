@@ -235,3 +235,41 @@ test('usage-rework AGY: 상태 줄이 0% + 21시간 늦은 리셋 시각을 먼�
   b1.report('agy', { quota: { 'gemini-weekly': { remaining_fraction: 0.98, reset_time: new Date(nextReset).toISOString() } } }, null, { live: true });
   assert.deepEqual([winOf(b1).usedPct, winOf(b1).resetsAt, winOf(b1).source], [2, nextReset, 'statusline'], '실제 리셋 뒤에는 새 창으로 전환된다');
 });
+
+test('usage-rework AGY 리셋 직후 probe:agy 0% 뒤 리셋이 5분 넘게 이동한 정상 live 상태 줄(7.7%)은 채택하고, 어긋난 +21h 0%·쉬는 세션은 계속 차단한다', async () => {
+  const probeReset = Date.parse('2027-01-02T06:21:52Z');
+  const liveReset = Date.parse('2027-01-02T06:27:29Z'); // +5분 37초 > RESET_TOL_MS(5분)
+  let now = Date.parse('2027-01-02T01:22:00Z');
+  const probeOut = () => ({ num_turns: 0, command: { name: 'usage', data: { groups: [{ buckets: [
+    { id: 'gemini-5h', window: '5h', remaining_fraction: 1, reset_time: new Date(probeReset).toISOString() },
+  ] }] } } });
+  const b = new UsageBook({ store: memStore(), now: () => now, account: MAIN, settings: () => ({}), pollMs: 0, probe: { agy: async () => agyProbeUsageOf(JSON.stringify(probeOut()), now).entry } });
+  const win5h = () => b.get().providers.agy.windows.find((w) => w.id === 'gemini-5h');
+
+  // 1) 리셋 직후 probe:agy가 0% 기록
+  await b.runProbe('agy', b.probe.agy);
+  assert.deepEqual([win5h().usedPct, win5h().resetsAt, win5h().source], [0, probeReset, 'probe:agy']);
+
+  // 2) 쉬는 세션(live: false)의 리셋 이동 값은 채택하지 않는다
+  now += 24 * MIN;
+  b.report('agy', { quota: { 'gemini-5h': { remaining_fraction: 0.923, reset_time: new Date(liveReset).toISOString() } } }, null, { live: false });
+  assert.deepEqual([win5h().usedPct, win5h().resetsAt, win5h().source], [0, probeReset, 'probe:agy'], '쉬는 세션은 probe:agy 창을 덮지 못한다');
+
+  // 3) 일하는 세션(live: true)이 7.7% + 5분 37초 늦은 리셋을 보내면 채택하고 probed: true를 유지한다
+  b.report('agy', { quota: { 'gemini-5h': { remaining_fraction: 0.923, reset_time: new Date(liveReset).toISOString() } } }, null, { live: true });
+  assert.deepEqual([win5h().usedPct, win5h().resetsAt, win5h().source, win5h().probed], [7.7, liveReset, 'statusline', true], '실제 사용 시작 live 상태 줄 7.7% 채택');
+
+  // 4) 그 뒤 같은 구간 내 합리적 드리프트(+10분) + 사용량 증가(11%)도 채택한다
+  now += 5 * MIN;
+  const driftReset = liveReset + 10 * MIN;
+  b.report('agy', { quota: { 'gemini-5h': { remaining_fraction: 0.89, reset_time: new Date(driftReset).toISOString() } } }, null, { live: true });
+  assert.deepEqual([win5h().usedPct, win5h().resetsAt, win5h().probed], [11, driftReset, true], '합리적 리셋 드리프트 내 사용량 증가 채택');
+
+  // 5) 반대로 +21시간 늦은 어긋난 상태 줄(0% 또는 과도한 드리프트 높은 값)은 probed: true 유지 덕분에 계속 차단한다
+  now += MIN;
+  b.report('agy', { quota: { 'gemini-5h': { remaining_fraction: 1, reset_time: new Date(driftReset + 21 * H).toISOString() } } }, null, { live: true });
+  assert.deepEqual([win5h().usedPct, win5h().resetsAt], [11, driftReset], '어긋난 +21h 0% 상태 줄은 계속 차단');
+  now += MIN;
+  b.report('agy', { quota: { 'gemini-5h': { remaining_fraction: 0.5, reset_time: new Date(driftReset + 21 * H).toISOString() } } }, null, { live: true });
+  assert.deepEqual([win5h().usedPct, win5h().resetsAt], [11, driftReset], '30분 초과 드리프트의 비정상 상태 줄은 계속 차단');
+});

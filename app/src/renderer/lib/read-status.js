@@ -73,16 +73,16 @@ export function lineFacts(line, s = {}) {
 }
 const ctxLevel = (p) => (p >= 70 ? 'high' : p >= 50 ? 'warn' : 'ok'); // 맥락은 일찍 알린다
 export const costText = (n, approx) => `${approx ? '~' : ''}$${n.toFixed(n < 1 ? 3 : 2)}`;
-// 아래 칸이 그릴 값: { model, effort, meters: [{ k, pct, level, text }], cost, billed(쓴 만큼 내는 세션인가. 아니면 cost는 API 요금으로 환산한 값이다), extra }. 사람의 상태 줄에 적힌 값이 먼저, 없으면 판이 아는 값. 모르는 칸은 뺀다
+// 아래 칸이 그릴 값: { model, effort, meters: [{ k, pct, level, text }], cost, billed(쓴 만큼 내는 세션인가. 아니면 cost는 API 요금으로 환산한 값이다), extra }. 모델·맥락·비용은 상태 줄이 먼저이고, 계정 공유 구독 사용량(5h·1W)은 판의 최신 값(usage.providers)을 먼저 쓰며 창이 없을 때만 상태 줄로 폴백한다. 모르는 칸은 뺀다
 export function statusOf(s, info, line, usage, now = Date.now()) {
   const i = info || {}, kind = s.kind || 'claude', f = lineFacts(line, s), meters = [];
   const c = i.ctx && i.ctx.used ? i.ctx : null, pct = f.ctx && f.ctx.pct != null ? f.ctx.pct : c ? c.pct : null;
   const text = (f.ctx && f.ctx.text) || (c ? tok(c.used) + (c.size ? `/${tok(c.size)}` : '') : null);
   if (pct != null || text) meters.push({ k: 'ctx', pct, level: pct == null ? null : ctxLevel(pct), text });
-  // 사용량은 구독 세션만(SDK는 월 크레딧이라 뺀다)
+  // 사용량은 구독 세션만(SDK는 월 크레딧이라 뺀다). 판이 해당 창을 알면 리셋 반영 최신값(livePct)을 우선 쓰고, 리셋이 지나 null이면 낡은 세션 스냅샷(own)으로 되돌리지 않는다
   const e = s.billing !== 'sdk' && usage && usage.providers ? usage.providers[kind] : null, live = e ? shownWindows(kind, e) : [];
   for (const [k, own, id] of [['5h', f.h5, '5h'], ['1W', f.w1, 'week']]) {
-    const w = live.find((x) => x.kind === id), p = own != null ? own : w ? livePct(w, now) : null;
+    const w = live.find((x) => x.kind === id), p = w ? livePct(w, now) : own != null ? own : null;
     if (p != null) meters.push({ k, pct: p, level: levelOf(p), text: null });
   }
   const own = f.model && /^(.*?)\s*\(([^)]+)\)$/.exec(f.model), m = modelText(s.model);

@@ -56,6 +56,8 @@ const TAIL_MAX = 4 * 1024 * 1024;
 const QUIET_BROADCAST_MS = 60 * 1000; // 값이 같고 받은 때만 바뀌면 이보다 자주 보내지 않는다
 // P428: 한 창(같은 리셋)으로 볼 리셋 시각의 차이. 세션 셋이 받은 resets_at은 정각 초로 같았다(차이 0). 새 5시간 창은 옛 리셋보다 시간 단위로 늦다
 export const RESET_TOL_MS = 5 * 60 * 1000;
+// AGY 탐침 기준 창에서 같은 구간 내 실제 사용량 증가와 함께 허용하는 상태 줄 리셋 드리프트 상한(30분)
+const AGY_DRIFT_MAX_MS = 30 * 60 * 1000;
 // 초기화권(사용자가 쓰는 한도 초기화)은 사용률만 되돌리고 정기 리셋 시각은 그대로 둔다. 직접 물은 값이 같은 창에서 이만큼(%p) 이상 낮으면 초기화로 본다.
 //   까닭: /usage와 상태 줄은 둘 다 정수라 반올림 차이는 1, 실측한 출처 차이도 1(75 대 74), 옛 흔들림은 2였고, 묻는 데 걸리는 약 20초 동안 세션 값이 앞서갈 수 있다.
 //   그 합보다 크게 잡았다. 놓치는 것은 5%p보다 적게 되돌린 초기화뿐이다
@@ -253,7 +255,12 @@ export function mergeWindow(prev, next, now = Date.now(), { live = true, changed
   if (prev.resetsAt <= now) return next.resetsAt >= prev.resetsAt ? next : prev; // 지난 창 → 새 창
   if (next.resetsAt <= now) return prev; // 리셋 전 마지막 응답을 든 쉬는 세션의 지난 창 값
   if (next.source === 'probe:agy' && !isProbeW(prev)) return next; // AGY 탐침(서버 진실)은 리셋 시각이 어긋난 상태 줄 값을 덮어 복구한다
-  if ((prev.source === 'probe:agy' || prev.probed) && !isProbeW(next)) return prev; // 유효한 AGY 탐침 창이 끝나기 전에 리셋 시각이 어긋난 상태 줄 값이 새 창으로 덮지 못한다
+  if ((prev.source === 'probe:agy' || prev.probed) && !isProbeW(next)) {
+    const drift = next.resetsAt - prev.resetsAt;
+    // 리셋 직후 0%에서 실제 사용이 시작됐거나 합리적 드리프트(30분 이내)와 함께 사용량이 오른 live 상태 줄은 채택하고 probed 기준을 잇는다. 어긋난 0%·낮은 값·쉬는 세션은 차단한다
+    if (live && drift > 0 && next.usedPct > prev.usedPct && (prev.usedPct === 0 || drift <= AGY_DRIFT_MAX_MS)) return { ...next, probed: true };
+    return prev;
+  }
   if (next.resetsAt > prev.resetsAt) return next; // 더 늦은 리셋 = 새 창
   return prev; // 더 이른 리셋의 옛 창(일정이 바뀐 뒤 쉬는 세션이 든 값)
 }

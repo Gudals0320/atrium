@@ -162,6 +162,33 @@ test('아래 상태 칸: 상태 줄 글에서 값을 고르고, 없으면 아는
   const l = statusOf(S({ model: 'claude-haiku-5-5' }), { ctx: { used: 1, size: 2, pct: 50 }, cost: 9 }, 'Haiku 5.5 (medium) | Context 46.4k/1M \x1b[32m12%\x1b[0m | Usage 5h 3% 1W \x1b[32m28%\x1b[0m | Cost ~$0.013 | 내 메모', null);
   assert.deepEqual([l.model, l.effort, l.cost, l.extra], ['Haiku 5.5', 'medium', '~$0.013', ['내 메모']]);
   assert.deepEqual(l.meters.map((x) => [x.k, x.pct, x.text]), [['ctx', 12, '46.4k/1M'], ['5h', 3, null], ['1W', 28, null]]);
+  // 구독 사용량(5h·1W)은 계정 전체 공유 값이므로 판의 usage.providers[kind]에 창이 있으면 낡은 세션 상태 줄 스냅샷보다 최신 값을 우선하고, 리셋이 지났으면 옛 숫자로 폴백하지 않는다(ctx·cost·model은 세션별이라 상태 줄 우선 유지)
+  const now = Date.parse('2027-01-02T01:45:00Z');
+  const agyUsage = { providers: { agy: { provider: 'agy', windows: [
+    { id: 'gemini-5h', usedPct: 7.7, resetsAt: now + 3600000 },
+    { id: 'gemini-weekly', usedPct: 12, resetsAt: now + 86400000 },
+  ] } } };
+  const agyLine = 'Gemini Neon (Medium) | Context 40k/1M 4% | Usage 5h 34% 1W 41% | Cost ~$0.12';
+  const fresh = statusOf(S({ kind: 'agy', model: 'gemini-4-neon-medium', effort: 'medium' }), { ctx: { used: 1000, size: 10000, pct: 10 }, cost: 9 }, agyLine, agyUsage, now);
+  assert.deepEqual([fresh.model, fresh.cost], ['Gemini Neon', '~$0.120'], 'model·cost는 세션 상태 줄 우선 유지');
+  assert.deepEqual(fresh.meters.map((x) => [x.k, x.pct, x.text]), [['ctx', 4, '40k/1M'], ['5h', 7.7, null], ['1W', 12, null]], '판에 해당 창이 있으면 낡은 세션 5h 34%·1W 41% 대신 최신 usage 값 사용');
+  // 리셋이 지난 창은 livePct === null이며 낡은 세션 스냅샷(34%·41%)이 부활하지 않는다
+  const expiredUsage = { providers: { agy: { provider: 'agy', windows: [
+    { id: 'gemini-5h', usedPct: 34, resetsAt: now - 1000 },
+    { id: 'gemini-weekly', usedPct: 41, resetsAt: now - 1000 },
+  ] } } };
+  const expired = statusOf(S({ kind: 'agy', model: 'gemini-4-neon-medium' }), null, agyLine, expiredUsage, now);
+  assert.deepEqual(expired.meters.map((x) => [x.k, x.pct]), [['ctx', 4]], '리셋 지난 창은 옛 스냅샷으로 폴백하지 않는다');
+  // 판이 해당 창을 아직 모를 때(!w)만 세션 상태 줄 스냅샷으로 폴백한다
+  const partialUsage = { providers: { agy: { provider: 'agy', windows: [{ id: 'gemini-5h', usedPct: 5, resetsAt: now + 3600000 }] } } };
+  const partial = statusOf(S({ kind: 'agy', model: 'gemini-4-neon-medium' }), null, agyLine, partialUsage, now);
+  assert.deepEqual(partial.meters.map((x) => [x.k, x.pct]), [['ctx', 4], ['5h', 5], ['1W', 41]], '판이 모르는 창(1W)만 상태 줄 스냅샷으로 폴백');
+  // 0% 최신값과 state:'none'(없는 창)도 낡은 세션 스냅샷으로 폴백하지 않는다
+  const zeroAndNone = statusOf(S({ kind: 'agy', model: 'gemini-4-neon-medium' }), null, agyLine, { providers: { agy: { provider: 'agy', windows: [
+    { id: 'gemini-5h', usedPct: 0, resetsAt: now + 3600000 },
+    { id: 'gemini-weekly', usedPct: null, resetsAt: null, state: 'none' },
+  ] } } }, now);
+  assert.deepEqual(zeroAndNone.meters.map((x) => [x.k, x.pct]), [['ctx', 4], ['5h', 0]], '0%는 그대로 보이고 state:none 창은 옛 스냅샷으로 폴백하지 않는다');
   assert.equal(lineFacts('Gemini Neon (Medium) | x', { model: 'gemini-4-neon-medium', effort: 'medium' }).model, 'Gemini Neon (Medium)');
   assert.equal(sentKey('queued'), 'read.sentQueued'); assert.equal(sentKey('confirmed'), 'read.sentDone'); assert.equal(sentKey('unconfirmed'), null);
 });
