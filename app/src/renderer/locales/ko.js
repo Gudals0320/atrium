@@ -2989,6 +2989,11 @@ export default {
       saved: '저장했습니다.',
       guardLowerPriorityOn: '보드의 세션을 보통 이하 우선순위로 실행합니다.', guardLowerPriorityOff: '보드의 세션을 보통 우선순위로 되돌렸습니다.',
       guardDetectOn: '폭주 감지를 켰습니다.', guardDetectOff: '폭주 감지를 껐습니다.',
+      heavySlotsName: '무거운 작업 동시 실행 수',
+      heavySlotsHint: '이 PC에서 동시에 돌릴 atrium heavy 슬롯 수입니다. ({min}~{max}, 기본값 {n})',
+      heavySlotsNote: '전체 시험·빌드·창 시험·실제 에이전트 확인(atrium heavy)이 한 번에 돌 수 있는 슬롯 수입니다. 슬롯이 다 차면 차례를 기다리며, 기본 대기 상한(180초)이 지나면 차례 대기 없이 바로 실행합니다.',
+      heavySlotsSet: '무거운 작업 동시 실행 수를 {n}개로 저장했습니다.',
+      heavySlotsRange: '{min}~{max} 사이의 정수를 입력하세요.',
     },
   },
   // P348: 자원 감시 2(전환 구분, 곧바로 배지, 빠른 측정)

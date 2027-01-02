@@ -128,6 +128,47 @@ function GuardNum({ k, settings, schema, label, hint, child = true, dim = false 
     </SetRow>
   );
 }
+// heavy: 무거운 작업 동시 실행 수(atrium heavy 슬롯, 1~8, 기본 2). Enter·초점 잃음에 범위 검증 후 저장, Esc는 되돌림
+function HeavySlotsSetting({ settings, schema }) {
+  const t = useT();
+  const [v, setV] = useState(null);
+  const saving = useRef(false);
+  const sc = (schema && schema.heavySlots) || { min: 1, max: 8, default: 2 };
+  const min = sc.min ?? 1, max = sc.max ?? 8, def = sc.default ?? 2;
+  const cur = settings.heavySlots ?? def;
+  const save = async () => {
+    if (v == null || saving.current) return;
+    const trimmed = String(v).trim();
+    if (!trimmed) { setV(null); return; }
+    const n = Number(trimmed);
+    if (!Number.isInteger(n) || n < min || n > max) {
+      toast(t('guard.set.heavySlotsRange', { min, max }), 'error');
+      setV(null);
+      return;
+    }
+    if (n === cur) { setV(null); return; }
+    saving.current = true;
+    try {
+      await api.call('settings.set', { key: 'heavySlots', value: n });
+      setV(null);
+      toast(t('guard.set.heavySlotsSet', { n }));
+    } catch (e) {
+      toast(t('settings.saveFailed', { error: errText(e) }), 'error');
+    } finally {
+      saving.current = false;
+    }
+  };
+  return (
+    <SetRow id="heavySlots" role="heavy-slots-setting" name={t('guard.set.heavySlotsName')} hint={t('guard.set.heavySlotsHint', { n: def, min, max })} info={t('guard.set.heavySlotsNote')}>
+      <input type="number" className="mt-set-num" min={min} max={max} data-field="setting-heavySlots" value={v ?? cur}
+        onChange={(e) => setV(e.target.value)} onBlur={save}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') { e.preventDefault(); save(); }
+          if (e.key === 'Escape' && v != null) { e.preventDefault(); e.stopPropagation(); setV(null); }
+        }} />
+    </SetRow>
+  );
+}
 export function ResourcesTab({ settings, schema }) {
   const t = useT();
   const [adv, setAdv] = useState(false);
@@ -145,6 +186,7 @@ export function ResourcesTab({ settings, schema }) {
         <GuardNum k="guardGrowMin" settings={settings} schema={schema} label="guard.set.growMin" hint="guard.set.growMinHint" dim={off} />
         {settings.guardInstantX != null && <GuardNum k="guardInstantX" settings={settings} schema={schema} label="p348.instantX" hint="p348.instantXHint" dim={off} />}
       </>}
+      {'heavySlots' in settings && settings.heavySlots != null && <HeavySlotsSetting settings={settings} schema={schema} />}
     </div>
   );
 }

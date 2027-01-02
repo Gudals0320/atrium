@@ -1,8 +1,9 @@
 // P341 창 단위 시험: 폭주 배지 글, 카드 보기 고르기(에이전트 본체면 끄기 대신 재우기 권함), 지금 값, 설정 쪽 자리.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { badgeParts, guardActions, whyParts, liveTop, guardOf, fmtMem, fmtMin } from '../src/renderer/lib/guard.js';
-import { navOf, pagesOf, searchItems, rowState, PAGE_ICON } from '../src/renderer/lib/settings-nav.js';
+import { navOf, pagesOf, searchItems, rowState, itemOf, PAGE_ICON } from '../src/renderer/lib/settings-nav.js';
 import ko from '../src/renderer/locales/ko.js';
 import en from '../src/renderer/locales/en.js';
 
@@ -64,4 +65,27 @@ test('사전: en·ko가 같은 열쇠', () => {
   assert.deepEqual(keys(ko.guard).sort(), keys(en.guard).sort());
   assert.equal(ko.userTasks.kind.guard, '폭주');
   assert.equal(en.setNav.page.resources, 'Resources');
+});
+
+test('heavySlots: 설정 › 자원(resources) 등재·검색·독립 행·입력 계약', () => {
+  const item = itemOf('heavySlots');
+  assert.deepEqual(item, {
+    id: 'heavySlots',
+    page: 'resources',
+    name: 'guard.set.heavySlotsName',
+    hint: 'guard.set.heavySlotsHint',
+    note: 'guard.set.heavySlotsNote',
+  });
+  assert.deepEqual(rowState('heavySlots', { guardDetect: false }), { child: false, dim: false });
+  assert.equal(pagesOf(navOf({ heavySlots: 2 }, null, false)).includes('resources'), true);
+  const pages = pagesOf(navOf({ guardDetect: true, heavySlots: 2 }, null, false));
+  assert.ok(searchItems('무거운', lookup(ko), pages).some((x) => x.id === 'heavySlots'));
+  assert.ok(searchItems('슬롯', lookup(ko), pages).some((x) => x.id === 'heavySlots'));
+  assert.ok(searchItems('heavy', lookup(ko), pages).some((x) => x.id === 'heavySlots'));
+  assert.equal(searchItems('heavy', lookup(en), pages)[0].id, 'heavySlots');
+  assert.equal(searchItems('slots', lookup(en), pages)[0].id, 'heavySlots');
+  const src = fs.readFileSync(new URL('../src/renderer/Guard.jsx', import.meta.url), 'utf8');
+  assert.ok(src.includes('data-field="setting-heavySlots"'));
+  assert.ok(src.includes("key: 'heavySlots'"));
+  assert.ok(src.includes("e.key === 'Escape'"));
 });

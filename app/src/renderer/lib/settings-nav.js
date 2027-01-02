@@ -19,7 +19,7 @@ const PAGE_HAS = {
   launchers: (s, l) => !!l,
   sleep: (s) => !!s && s.sleepAfterMin != null,
   recall: (s) => !!s && s.archiveDays != null,
-  resources: (s) => !!s && 'guardDetect' in s, // P341
+  resources: (s) => !!s && ('guardDetect' in s || 'heavySlots' in s), // P341, heavySlots
   alerts: (s) => !!s && ('cardNotify' in s || 'usageAlerts' in s || 'usageProbe' in s || 'planNotify' in s || 'childAskEscalateMin' in s), // P384
   bots: (s, l, bots) => !!bots,
   devices: () => true,
@@ -63,6 +63,7 @@ export const ITEMS = [
   { id: 'guardMemGB', page: 'resources', name: 'guard.set.memGB', hint: 'guard.set.memGBHint', parent: 'guardDetect' },
   { id: 'guardGrowMin', page: 'resources', name: 'guard.set.growMin', hint: 'guard.set.growMinHint', parent: 'guardDetect' },
   { id: 'guardInstantX', page: 'resources', name: 'p348.instantX', hint: 'p348.instantXHint', parent: 'guardDetect' }, // P348
+  { id: 'heavySlots', page: 'resources', name: 'guard.set.heavySlotsName', hint: 'guard.set.heavySlotsHint', note: 'guard.set.heavySlotsNote' },
   { id: 'archiveDays', page: 'recall', name: 'settings.archiveDays', hint: 'settings.archiveDaysHint', note: 'settings.archiveDaysNote' },
   { id: 'autoOpenRepos', page: 'recall', name: 'settings.autoOpenName', hint: 'settings.autoOpen', note: 'settings.autoOpenNote' },
   { id: 'worktreeRoot', page: 'recall', name: 'p386.wtRootName', hint: 'p386.wtRootHint', note: 'p386.wtRootNote' }, // P386

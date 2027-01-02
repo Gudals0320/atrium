@@ -2987,6 +2987,11 @@ export default {
       saved: 'Saved',
       guardLowerPriorityOn: 'Board sessions now run at below normal priority', guardLowerPriorityOff: 'Board sessions are back to normal priority',
       guardDetectOn: 'Runaway watch is on', guardDetectOff: 'Runaway watch is off',
+      heavySlotsName: 'Heavy task slots',
+      heavySlotsHint: 'Concurrent atrium heavy slots on this PC ({min}–{max}, default {n}).',
+      heavySlotsNote: 'How many heavy jobs (full test suites, builds, window tests, real-agent runs via atrium heavy) can run at once on this PC. Extra jobs wait in line up to the default 180s wait cap, then proceed directly.',
+      heavySlotsSet: 'Heavy task slots set to {n}.',
+      heavySlotsRange: 'Enter a whole number from {min} to {max}.',
     },
   },
   // P348: resource guard 2 (transitions, instant badge, faster sampling)
