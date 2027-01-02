@@ -1,7 +1,9 @@
 # 기능 I6: 내 대화
-관할: 내 대화, my talks, 내 채널, ★, 대화 칸, 타일, 세션 맵(없앰), `app/src/renderer/MyTalks.jsx`, `app/src/renderer/my-talks.css`, `app/src/renderer/talk-common.css`, `app/src/renderer/talk-store.js`, `app/src/renderer/TalkAsk.jsx`, `app/src/renderer/lib/ask-box.js`, `app/src/renderer/lib/md-wide.js`, `app/src/renderer/MobileTalks.jsx`, `app/src/renderer/mobile-talks.css`, `app/src/renderer/PhoneTalks.jsx`, `app/src/renderer/SessionMarks.jsx`, `app/src/renderer/lib/my-talks.js`, `app/src/renderer/lib/motion.js`, `app/src/renderer/lib/talk-text.js`, `app/src/renderer/lib/finished.js`, `app/src/renderer/use-stop.js`, `app/src/renderer/lib/session-face.js`, `app/src/renderer/lib/bg-work.js`, `app/src/renderer/lib/sidebar-tree.js`, `backend/src/session-channel.mjs`, `backend/src/human-told.mjs`, `backend/src/session-done.mjs`, `backend/src/session-hold.mjs`, `backend/src/agy-tasks.mjs`
+관할: 내 대화, my talks, 내 채널, ★, 세션 맵(없앰), `app/src/renderer/TalkAsk.jsx`, `app/src/renderer/lib/ask-box.js`, `app/src/renderer/lib/my-talks.js`, `app/src/renderer/lib/talk-text.js`, `app/src/renderer/lib/finished.js`, `app/src/renderer/lib/session-face.js`, `app/src/renderer/lib/bg-work.js`, `app/src/renderer/lib/sidebar-tree.js`, `backend/src/session-channel.mjs`, `backend/src/human-told.mjs`, `backend/src/session-done.mjs`, `backend/src/session-hold.mjs`, `backend/src/agy-tasks.mjs`
 
 ## 지금 기준
+
+PC·휴대폰 배치, 올가미, 칸, 넓게 보기, 멈추기 정본은 [feature-my-talks-ui.md](feature-my-talks-ui.md)에 있다.
 
 - **무엇인가.** 사람이 고른 세션(★, `sessions.channel`)을 늘 모두 펼쳐 두고 바로 이야기하는 둘째 화면이다. 캔버스와 `Tab`이나 위 오른쪽 스위치로 오간다(입력칸·터미널에서 Tab은 원래 동작, `lib/keys.js` `viewTabKey`). 앱은 늘 캔버스로 열린다. 스위치에는 내 차례 수와, 다른 색으로 작업 완료 수가 있다. 여는 동안 캔버스는 터미널도 읽기 화면도 붙이지 않는다.
 - **고르기와 차례.** ★는 사람만 켜고 끈다: "대화 더하기", 타일의 오른쪽 누르기와 칸의 ⋯, 노드 ⋯ 메뉴, 사이드바 세션 메뉴, 휴대폰의 세션 목록·이름 패널·더하기. 열린 세션 24개까지고(`CHANNEL_MAX`), 넘으면 까닭을 보이며 켜지 않는다. 이미 켠 ★는 끄지 않지만, 닫은 ★ 세션을 다시 열 때 자리가 없으면 ★ 없이 돌아온다(`keepChannel`). 차례는 늘 왼쪽 사이드바의 차례다(그룹 → 워크스페이스 → 세션, `lib/sidebar-tree.js` `sidebarOrder`). 손으로 바꾸는 차례는 없다(옛 열 `channel_pos`는 읽지 않는다).
@@ -15,26 +17,15 @@
   - 백그라운드 작업 중: 위 어느 것도 아니고 제 것이나 하위의 뒤 셸·감시만 돈다(`bgHold`, 2026-12-30 사용자). 그 셸 주인의 턴이 끝난 지 30분이 지나면 작업 완료를 한 번 보이고(켜 둔 개발 서버), 사람이 처리한 뒤에도 돌면 쉬는 중이 아니라 다시 이것이다. 터미널이 도는 중으로 보여도 같다. 오류로 끝난 턴은 내 차례가 먼저다. 점은 작업 중 색의 돌지 않는 네모이고 글씨는 쉬는 중처럼 조용하며, 무엇이 몇 개이고 누구의 것인지는 도움말에 있다. 절전, 전달, 알림에는 쓰지 않는다.
 - **AGY의 턴 끝과 도는 작업.** AGY는 작업이 걸려 있으면 턴이 끝나도 터미널이 working이다. 판은 대화 기록(`conversation_summaries.db`의 상태, `steps`의 도는 작업)을 읽어 턴 끝과 뒤 명령·타이머·cron을 안다(`agy-tasks.mjs`). 일하는 중이거나 작업이 남았을 때만 10초마다(터미널 상태가 바뀌면 바로) 읽고, 걸린 시간은 `backend.status`의 `agyPoll`이다. 턴 끝은 `rt.taskRest`에 따로 두어 절전·알림은 터미널 상태를 그대로 따른다. 전달은 넣기 직전에 기록을 따로 읽는다([feature-send](feature-send.md)). 원격 기계의 AGY는 기록이 이 PC에 없어 모른다.
 - **시킨 일과 지금 줄.** 휴대폰 카드에 보인다(PC 타일은 도움말에만). 시킨 일은 사람이 마지막에 보낸 글이다(`human-told.mjs`, 다른 세션 글과 짧은 대꾸는 뺌). 지금 줄은 내 차례면 질문, 작업 중이면 하는 일, 아니면 마지막 답의 앞부분이다(`lib/talk-text.js`).
-- **보내기.** 이 화면의 입력칸 글은 `session.send`에 `from: 'pane'`이 붙고, 그 글이 답인 결정·확인 카드만 닫는다(답한 곳 `pane`, 다시 열 수 있음, 가리는 법은 feature-notice A6). 되물은 글이면 카드가 남는다. 열린 카드는 입력칸 위의 접는 상자에서 보기를 누르거나 직접 써서 답하고, 오류와 함께 있으면 둘 다 보인다(`TalkAsk.jsx`). 휴대폰은 하나 고르는 터미널 질문도 같은 상자에서 직접 써서 답한다(보내는 길은 feature-notice A1). 작업 중이면 입력칸에 "지금 보내기"(스티어링) 단추가 있고, 대기 중인 글의 지금 보내기·수정·취소도 칸 안에 있다.
-- **PC 배치.** 위에는 모든 대화의 얇은 타일(상태 점, 세션 이름, 상태 한 낱말), 아래에는 대화 네 칸이다. 창이 넓어지면 칸이 넓어질 뿐이고, 칸이 270px보다 좁아질 때만 넷보다 적게 보인다. 타일은 한 줄에 안 들어가면 고르게 두 줄, 열여섯이 넘으면 세 줄까지다(2,560px에서는 스물넷도 두 줄. `talkLayout`). 좁으면 이름이 먼저고 낱말이 빠진다. 그룹이 바뀌는 곳에 가는 줄이 있다.
-- **올가미.** 보이는 네 칸을 위에서 두른 틀이다. 올가미의 k번째 타일이 늘 아래 k번째 칸이다. 잡아 끄는 동안 옆으로는 아래 대화도 손을 1:1로 따라 움직이고(타일 하나 = 칸 하나), 위아래로는 줄 사이에 서지 않는다: 손이 다른 줄의 단추로 들어가면(경계에 작은 여유) 틀과 대화가 그 줄로 170ms 한 번에 옮겨 가고, 두 줄을 건너면 마지막 줄로 곧장 간다(2026-12-29 사용자). 놓으면 틀과 네 칸이 함께 가까운 자리로 미끄러져 붙는다(0.3~0.4초). Esc와 창을 벗어남은 같은 모양으로 처음 자리로 되돌린다. Shift+휠은 눈금마다 뛰지 않고 이어서 미끄러지고, 멈추면 민 쪽의 가까운 자리에 붙는다. 끄는 동안과 Shift+휠로 미는 동안 대화는 흐려지고 칸마다 세션 이름이 크게 뜬다. 이름은 자리에 선 뒤 마우스가 6px 움직일 때까지 남고(적어도 0.45초, 길어도 4초) 떠오르며 옅어진다. 누르기와 글쇠는 바로 듣고 이름도 그때 걷힌다. 맞춰 볼 값은 `lib/my-talks.js` 한 곳에 있다(2026-12-30 사용자). 이 화면의 움직임은 PC와 휴대폰 모두 운영체제가 아니라 판 설정 `workLight`를 따른다(`lib/motion.js`. 휴대폰은 열 때 한 번 읽고, 못 읽으면 기기를 따른다). 빨리 지나치는 칸은 손이 느려질 때 읽고, 터미널은 놓은 뒤에 붙인다. 끄는 동안은 본 것으로 치지 않는다. 타일 누르기와 화살표(줄 끝에서 다음 줄로)로도 옮긴다(이름 없음). 넷 이하면 올가미가 없다.
-- **칸.** 대화는 읽기 화면(`ReadView.jsx`)이다. 보이는 칸과 양옆 하나씩만 살려 두고(터미널은 보이는 칸만), 내려간 칸의 쓰던 글과 읽던 자리는 `talk-store.js`가 쥔다(글은 창을 다시 읽어도 남음). 글을 쓰는 중에 다른 기기에서 ★가 더해져도 초점은 그대로다. 읽기 화면이 없는 종류는 터미널을 보이고, 이 화면에서 답할 수 없는 질문에는 "터미널에서 답하기"가 있다. 위 오른쪽 읽기·터미널 스위치는 캔버스와 따로 기억하고 읽기로 시작한다(`mt.talkFace`). 대화가 칸을 넘치면 끝 아래에 캔버스 카드와 같은 빈 자리가 있다([ui](ui.md) 7.2).
-- **하위 줄과 손님 칸.** 읽기로 보는 칸의 입력칸 위 도는 일 덩어리에 일하는 하위 세션이 줄로 서고, 누르면 PC는 부모의 칸 오른쪽에 그 하위의 칸이 끼어들고 휴대폰은 화면이 그 하위의 대화로 바뀐다. 정본은 [feature-my-talks-crew](feature-my-talks-crew.md)다.
-- **멈추기(PC).** 떠 있는 단추 대신 입력칸의 보내기 단추가 멈춤 아이콘이 된다(`use-stop.js`, 조건은 캔버스의 멈추기와 같다): 일하는 중이고 칸이 비었고 녹음하지 않을 때만. 글을 쓰면 보내기로 돌아오고 멈추기는 칸의 ⋯ 메뉴에 있다. 빈 칸의 Enter는 멈추지 않고, 단추가 막 바뀐 0.6초 동안의 누르기는 받지 않는다. 멈추지 못한 까닭은 입력칸 위 한 줄로 적는다. 캔버스와 휴대폰은 떠 있는 단추 그대로다.
-- **백그라운드 n.** 읽기 화면은 뒤 일을 입력칸 위의 도는 일 덩어리에 적으므로([ui-run-block](ui-run-block.md)), 터미널로 보는 곳(캔버스 노드 머리, 터미널로 연 칸의 머리)에만 단다(`SessionMarks.jsx` BgBadge).
-- **휴대폰.** 셋째 탭이다. 첫 화면은 ★ 모두의 카드가 한 화면에 들고(390·320px, 12개까지. 많으면 구른다), 누르면 위에 전환 단추가 있고 아래 대화가 옆으로 하나씩 넘어간다. 단추는 열여섯까지 모두 보이고, 넘으면 네 줄이 안 되는 높이에서 구르며 지금 대화의 단추를 늘 보이게 둔다. 왼쪽 끝 24px에서 시작한 밀기는 받지 않는다(iOS 뒤로 가기). 살려 두는 대화는 지금 것과 양옆이고 터미널은 지금 것에만 붙는다. 답할 카드가 있으면 "터미널에서 답하기" 띠는 뺀다. 옛 고정(`mt.mobilePins`)은 기기마다 한 번 ★로 옮기고 지운다.
-- **옛 휴대폰 화면(`Phone.jsx`).** 판 묶음으로 연 태블릿 창이 휴대폰 폭으로 좁아질 때만 나온다. 첫 화면은 ★ 카드와 다른 열린 세션의 목록이고(밀기 없음), 머리의 깃발 단추가 목표 레인 시트를 연다.
+- **보내기.** 이 화면의 입력칸 글은 `session.send`에 `from: 'pane'`이 붙고, 그 글이 답인 결정·확인 카드만 닫는다(답한 곳 `pane`, 다시 열 수 있음, 가리는 법은 feature-notice-todo A6). 되물은 글이면 카드가 남는다. 열린 카드는 입력칸 위의 접는 상자에서 보기를 누르거나 직접 써서 답하고, 오류와 함께 있으면 둘 다 보인다(`TalkAsk.jsx`). 휴대폰은 하나 고르는 터미널 질문도 같은 상자에서 직접 써서 답한다(보내는 길은 feature-notice A1). 작업 중이면 입력칸에 "지금 보내기"(스티어링) 단추가 있고, 대기 중인 글의 지금 보내기·수정·취소도 칸 안에 있다.
 - **세션 맵은 없앴다(2026-12-29).** 세션 수 알약은 사이드바를, 사이드바·예약의 세션은 캔버스의 그 카드를 연다. 관계 바꾸기(하위·동료·독립)는 선 메뉴에 있다. 맵을 적어 둔 옛 휴대폰 탭은 내 대화로 열린다.
 
 ## 불변식과 함정
 
-- 같은 터미널을 PC 칸과 휴대폰이 함께 보면 크기는 마지막에 손댄 쪽의 것이고, 그쪽이 떠나면 남은 쪽의 크기로 돌아온다. 터미널이 스스로 보내는 답(초점 알림 등)은 손댄 것이 아니다(`relay.mjs` `AUTO_REPLY`).
-- 칸의 DOM 자리를 옮기면 스크롤이 맨 위로 간다. 차례는 CSS `order`나 `grid-column`으로만 준다.
-- 부모의 `touch-action`은 안쪽 스크롤 칸을 넘지 못한다. 휴대폰은 `.rv` 안 전부가 `pan-y`이고, 옆으로 넘치는 표·코드는 JS가 민다.
-- 멀리 밀 때 지나치는 칸은 살리지 않는다(머리만 보임).
 - 새 상태나 말을 더할 때는 `talkState`·`nowLine`에만 더한다. 화면마다 따로 셈하면 PC와 휴대폰이 어긋난다.
 
 ## 원문 입구
 
 - 코드: 관할 줄의 경로와 본문의 백틱 경로.
+- 배치·올가미·칸·휴대폰: [feature-my-talks-ui.md](feature-my-talks-ui.md)
 - 시험: `app/test/my-talks-lib.test.mjs`, `app/test/ask-box-lib.test.mjs`, `app/test/session-face-lib.test.mjs`, `app/test/bg-work-lib.test.mjs`, `backend/test/my-talks.test.mjs`, `backend/test/session-done.test.mjs`, `backend/test/session-hold.test.mjs`, `backend/test/agy-tasks.test.mjs`, `app/test/e2e/my-talks.mjs`(pc·phone·ask·ask-live·both·old), `app/test/e2e/my-channel.mjs`

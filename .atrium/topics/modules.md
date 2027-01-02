@@ -1,9 +1,11 @@
 # 백엔드 모듈
-관할: 백엔드 모듈, 모듈 표, `backend/src/backend.mjs`, `backend/src/main.mjs`, `backend/src/store.mjs`, `backend/src/store-*.mjs`, `backend/src/msg.mjs`, `backend/src/board-msg.mjs`, `backend/src/text-error.mjs`, `backend/src/lang.mjs`, `backend/src/cli-lang.mjs`, `backend/src/notice-lang.mjs`, `backend/src/texts/index.mjs`, `backend/src/texts/human-cli.mjs`, `backend/src/node-check.mjs`, `backend/src/features.mjs`, `backend/src/loop-watch.mjs`, `backend/src/event-trim.mjs`, `backend/src/perf-trace.mjs`, `backend/src/transcript.mjs`, `backend/src/read-view.mjs`, `backend/src/read-kinds.mjs`, `backend/src/read-branch.mjs`, `backend/src/rewind-screen.mjs`, `backend/src/stop-turn.mjs`, `backend/src/take-back.mjs`, `backend/src/subagent-now.mjs`, `backend/src/shim-exe.mjs`, `backend/src/migrate.mjs`, `backend/src/migrate-canvas.mjs`, `backend/src/rename-migrate.mjs`, `scripts/**`, `app/scripts/**`, `backend/tools/**`
+관할: 백엔드 모듈, 모듈 표, `backend/src/backend.mjs`, `backend/src/main.mjs`, `backend/src/store.mjs`, `backend/src/store-*.mjs`, `backend/src/msg.mjs`, `backend/src/board-msg.mjs`, `backend/src/text-error.mjs`, `backend/src/lang.mjs`, `backend/src/cli-lang.mjs`, `backend/src/notice-lang.mjs`, `backend/src/texts/index.mjs`, `backend/src/texts/human-cli.mjs`, `backend/src/node-check.mjs`, `backend/src/features.mjs`, `backend/src/loop-watch.mjs`, `backend/src/event-trim.mjs`, `backend/src/perf-trace.mjs`, `backend/src/shim-exe.mjs`, `backend/src/migrate.mjs`, `backend/src/migrate-canvas.mjs`, `backend/src/rename-migrate.mjs`, `scripts/**`, `app/scripts/**`, `backend/tools/**`
 
 ## 지금 기준
 
 ### 5. 백엔드 모듈
+
+읽기 화면 자료·대화 기록·되돌리기·서브에이전트 진행 모듈은 [modules-read.md](modules-read.md)에 있다.
 
 | 모듈 | 하는 일 |
 |---|---|
@@ -15,12 +17,11 @@
 | 상태 계산기 | 3절 상태·표시. 터미널 상태와 hook 결합(`state.mjs`) |
 | 화면 중계 | 가까이 보이는 노드마다 hc attach 스트림(`hc/stream.mjs`)으로 프레임·입력·크기 중계(`relay.mjs`) |
 | 화면 요약 | `readScreen`에서 마지막 줄·권한 선택지·신뢰 대화상자·셸 프롬프트(`screen.mjs`) |
-| 대화 기록 읽기 | hook `transcript_path` 이어 읽기(복구 무제한), 마지막 지시·대화 보기용 메시지 목록(`transcript.mjs`) |
-| 읽기 화면 자료 | `read-view.mjs`(`session.read`: 창 자르기, 보낸 사람을 전달 기록으로 맞추기, 아직 기록에 없는 글(`pend`), 할 일 단계, 세션 정보), `read-kinds.mjs`(Codex·AGY·OmO·Pi·dsh 기록을 Claude Code 도구 이름과 요점 입력으로 맞추기, 버전·맥락·비용·Codex·AGY 권한), `read-branch.mjs`(Claude Code 기록에서 되돌려 버려진 갈래 찾기. `session.messages`·대화에서 보기는 그대로 다 보인다), `stop-turn.mjs`(멈추기 단추, `session.stopTurn`), `take-back.mjs`(고쳐 다시 보내기, `session.editCheck`·`editResend`. 앞 메시지와 파일 되돌리기까지. 세션을 붙잡고 키마다 화면을 읽는다. 붙잡은 동안 전달·키·잠재우기가 `holds`·`refuse`를 보고, `/exit`를 넣는 닫기·잠재우기·도구 다시 열기는 먼저 `settle`로 되돌아가기 화면을 닫는다), `rewind-screen.mjs`(Claude Code·AGY 되돌아가기 화면 읽기. 글귀가 바뀌면 거절한다), `subagent-now.mjs`(서브에이전트 줄: `inner-progress.mjs`가 읽은 진행에 갈래 기록의 끝 64KB에서 찾은 마지막 도구 호출을 더한다. 기록이 자랐을 때만, 읽기 화면이 물을 때만 읽는다). `/new` 뒤에는 읽기 화면만 새 대화를 따라가고(`currentOf`: AGY는 상태 줄이 알린 대화 ID, Codex·dsh는 그 턴 무렵 같은 폴더에 생긴 임자 없는 기록) 판의 이어 갈 대화 ID는 그대로다. 임자가 둘일 수 있으면 고르지 않고 터미널에서 보라고 한다. 상태 줄 명령(`bin/atrium-statusline.mjs`)이 사용자 명령의 마지막 글과 하네스가 준 값(`meter`)을 `tmp/statusline/<세션>.json`에 남기고 읽기 화면은 그것만 읽는다(명령을 다시 돌리지 않음) |
-| 전달 대기열 | B1, 제출 확인(`<pasted_content>` 지우고 비교), 취소(`delivery.mjs`, `text.mjs`), 초안 비키기(`draft-aside.mjs`, omo는 정확히 아는 글만) |
+| 전달 대기열 | B1, 제출 확인(`<pasted_content>` 지우고 비교), 취소(`delivery.mjs`, `text.mjs`), 초안 비키기(`draft-aside.mjs`, omo는 정확히 아는 글만; AGY 등 입력 칸의 DECRPM·마우스 응답 찌꺼기만 전송 전 정리) |
 | 합치기 | 워커 착지 `land.mjs`·`land-plan.mjs`(판정·merge.json)·`land-git.mjs`(git은 워커 셸), `git.mjs`(읽기만)(K6) |
 | 문서 점검 | `doc-check.mjs`(점검 본체, `.atrium/` 안만), `doc-watch.mjs`(지휘 세션 턴 끝·done 알림의 막지 않는 경고 한 줄, `beforeDeliver`, API `docs.status|enable|disable|init`, `atrium docs init|on|off`). 자리·git 경계·topics 점검은 [knowledge.md](knowledge.md) |
 | 작업 지식 찾기 | K12. 서비스·API `know.mjs`, worker `know-worker.mjs`, 짓기·찾기 `know-core.mjs`, 원천 `know-sources.mjs`, 순수 함수 `know-text.mjs`, 색인 SQL·판 DB 읽기 `store-know.mjs` |
+| 독립 QA 도구 | Phase 1 워크트리 워커 독립 QA 번들·Tier 0·판정 검증·어댑터(`scripts/qa/{tier0,bundle}.mjs`, `scripts/qa-bundle.mjs`, `scripts/qa-adapters/{common,agy-keep,codex-ephemeral,claude-ephemeral}.mjs`, 설정 `.atrium/qa.json`, 프롬프트 `.atrium/qa/prompts/round-{1,2}.md`) |
 | 답하기 | A1(`answer.mjs`, 휴대폰 키 `keys.mjs`, 하위 질문 창을 부모에게 `child-asks.mjs`) |
 | 저장소 | SQLite(`node:sqlite`, WAL, STRICT): 배치·세션·이벤트·전달·봤음·연결·워크스페이스·덩어리·기능·대화 색인·하위 세션. SQL은 `store.mjs`와 `store-*.mjs`에 둠(예외: `launchers.mjs` 빈 판 확인 한 줄, 다른 프로그램 DB를 읽기만 하는 `hermes.mjs`·`agy-model.mjs`·`convo-read.mjs`·`token-usage-read.mjs`). 14일 지난 도구 실행·터미널 상태 기록은 `event-trim.mjs`가 지움 |
 | API 서버 | WebSocket 명령·조회·구독·터미널 프레임 스트림(`api.mjs`) |
@@ -58,6 +59,7 @@
 ## 원문 입구
 
 - 코드: 위 표의 모듈 칸 경로(파일 이름만 적힌 것은 `backend/src/` 아래).
+- 읽기 화면·대화 기록 모듈: [modules-read.md](modules-read.md)
 - 단위: P416, P423, P513
 - 문서: `.atrium/docs.json`
 - 옛 작업 기록(대표): `.atrium/private/log/p423-en-finish.md`, `.atrium/private/log/p416-english-ux-audit.md`
