@@ -167,12 +167,39 @@ function sameShort(items) {
   if (new Set(items.map(shapeOf)).size !== 1) return false;
   return items.every((l) => plain(noCode(l).replace(/^\s*(\d{1,2}[.)]|[-*+])\s+/, '')).length <= ITEM_TEXT_MAX);
 }
-// P312: 맥락 줄들 → 끝 한두 문장(짧은 맺음·질문과 겹치는 글은 버린다) | null
+// 표·구분선 줄 판별(빈 줄, 선행 | 표, ASCII 구분선, 유니코드 박스-드로잉 표·구분선, 선행 | 없는 GFM 표)
+const BOX_DRAW = /[\u2500-\u257F]/;
+const BOX_RUN = /[\u2500-\u257F]{3,}/;
+const BOX_RULE = /^[\u2500-\u257F\s\-=_+|]+$/;
+const BOX_H = /[─━═]/;
+const BOX_V = /[│┃║]/g;
+const GFM_SEP = /^\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+$/;
+export function isTableOrRule(line) {
+  const s = String(line ?? '');
+  if (!s.trim()) return true;
+  if (/^\s*\|/.test(s) || /^\s*([-*_]\s*){3,}$/.test(s)) return true;
+  const nc = noCode(s);
+  if (BOX_RUN.test(nc) || (BOX_DRAW.test(nc) && BOX_RULE.test(nc))) return true;
+  const bv = (nc.match(BOX_V) || []).length;
+  if (bv >= 2 || (bv >= 1 && (BOX_H.test(nc) || !isQuestion(s)))) return true;
+  if (GFM_SEP.test(s)) return true;
+  if ((nc.match(/\|/g) || []).length >= 2 && !isItem(s) && !isQuestion(s) && !proceedOf(s) && !isRunRequest(s)) return true;
+  return false;
+}
+// P312: 맥락 줄들 → 끝 한두 문장(짧은 맺음·질문과 겹치는 글·표/박스 조각은 버린다) | null
 export const AUTO_CONTEXT_MAX = 160;
+const BOX_LEFTOVER = /[\u2500-\u257F]{2,}|[│┃║┌┐└┘├┤┬┴┼═╔╗╚╝╠╣╦╩╬]/;
 function contextOf(lines, q) {
-  const all = lines.map((x) => plain(x).replace(/`/g, '')).join(' ').replace(/\s+/g, ' ').trim();
+  const clean = lines.filter((x) => !isTableOrRule(x));
+  const all = clean.map((x) => plain(x)).join(' ').replace(/\s+/g, ' ').trim();
   if (!all) return null;
-  const ss = sentences(all).filter((x) => !isQuestion(x));
+  const codes = [];
+  const masked = all.replace(/`[^`]*`/g, (m) => { codes.push(m); return `\u0000${codes.length - 1}\u0000`; });
+  const unmask = (x) => x.replace(/\u0000(\d+)\u0000/g, (_, n) => codes[Number(n)]);
+  const ss = sentences(masked)
+    .map(unmask)
+    .filter((x) => !isQuestion(x) && !isTableOrRule(x) && !BOX_LEFTOVER.test(noCode(x)))
+    .map((x) => x.replace(/`/g, ''));
   let out = ss.slice(-2).join(' ');
   if (out.length > AUTO_CONTEXT_MAX && ss.length > 1) out = ss.at(-1);
   out = clipTo(out.trim(), AUTO_CONTEXT_MAX);
@@ -200,9 +227,9 @@ function findIn(text) {
     if (FENCE.test(raw)) { inFence = !inFence; lines.push(''); continue; }
     lines.push(inFence ? '' : raw.replace(/\s+$/, ''));
   }
-  // 2) 문단(빈 줄로 나뉜 덩어리). 표 줄(|)은 빼고 본다
+  // 2) 문단(빈 줄로 나뉜 덩어리). 표·구분선 줄은 빼고 본다
   const paras = []; let cur = [];
-  for (const l of lines) { if (!l.trim() || /^\s*\|/.test(l) || /^\s*([-*_]\s*){3,}$/.test(l)) { if (cur.length) paras.push(cur), cur = []; continue; } cur.push(l); }
+  for (const l of lines) { if (isTableOrRule(l)) { if (cur.length) paras.push(cur), cur = []; continue; } cur.push(l); }
   if (cur.length) paras.push(cur);
   if (!paras.length) return null;
   // 3) 끝 문단(목록뿐이면 앞 문단까지)
@@ -468,7 +495,7 @@ function parasOf(text) {
     if (FENCE.test(raw)) { inFence = !inFence; if (cur.length) paras.push(cur), cur = []; continue; }
     if (inFence) continue;
     const l = raw.replace(/\s+$/, '');
-    if (!l.trim() || /^\s*\|/.test(l) || /^\s*([-*_]\s*){3,}$/.test(l)) { if (cur.length) paras.push(cur), cur = []; continue; }
+    if (isTableOrRule(l)) { if (cur.length) paras.push(cur), cur = []; continue; }
     cur.push(l);
   }
   if (cur.length) paras.push(cur);
